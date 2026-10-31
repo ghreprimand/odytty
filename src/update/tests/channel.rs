@@ -2,6 +2,7 @@
 //! Channel detection: a tool is named only on evidence tying the running binary
 //! to it; every ambiguous case is the generic text.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -13,23 +14,33 @@ struct FakeFs {
     canonical: HashMap<String, String>,
     dirs: HashSet<String>,
     links: HashMap<String, Vec<String>>,
+    /// Every path the detector asked about, in order, exactly as passed.
+    asked: RefCell<Vec<String>>,
+}
+
+impl FakeFs {
+    fn ask(&self, path: &Path) -> String {
+        let key = path.to_string_lossy().into_owned();
+        self.asked.borrow_mut().push(key.clone());
+        key
+    }
 }
 
 impl FsProbe for FakeFs {
     fn canonicalize(&self, path: &Path) -> Option<PathBuf> {
-        let key = path.to_string_lossy().into_owned();
+        let key = self.ask(path);
         Some(PathBuf::from(
             self.canonical.get(&key).cloned().unwrap_or(key),
         ))
     }
 
     fn is_dir(&self, path: &Path) -> bool {
-        self.dirs.contains(path.to_string_lossy().as_ref())
+        self.dirs.contains(&self.ask(path))
     }
 
     fn link_targets_in_subdirs(&self, dir: &Path) -> Vec<PathBuf> {
         self.links
-            .get(dir.to_string_lossy().as_ref())
+            .get(&self.ask(dir))
             .map(|targets| targets.iter().map(PathBuf::from).collect())
             .unwrap_or_default()
     }
@@ -298,5 +309,82 @@ fn the_hints_match_the_install_guide_and_never_use_dashes() {
         Channel::Other,
     ] {
         assert!(!channel.hint().contains('\u{2014}'), "{channel:?}");
+    }
+}
+
+#[test]
+fn probes_use_the_target_platforms_paths_on_every_build_host() {
+    // The detector decides for the `Platform` it is given, so the paths it
+    // asks the file system about must not change with the build host. A host
+    // separator would make a macOS probe ask about `/opt/homebrew\Caskroom`
+    // on a Windows build host, which is how the cask case once failed there.
+    let none = env(None, None);
+    let mac = FakeFs::default();
+    assert_eq!(
+        detect_at(
+            &none,
+            "/Applications/OdyTTY.app/Contents/MacOS/odytty",
+            Platform::MacOs,
+            &mac
+        ),
+        Channel::Other
+    );
+    assert_eq!(
+        *mac.asked.borrow(),
+        [
+            "/opt/homebrew/Caskroom/odytty",
+            "/usr/local/Caskroom/odytty"
+        ]
+    );
+
+    let windows = FakeFs::default();
+    for exe in [
+        r"C:\Users\u\scoop\apps\odytty\0.17.5\odytty.exe",
+        r"\\?\C:\Users\u\scoop\apps\odytty\0.17.5\odytty.exe",
+    ] {
+        assert_eq!(
+            detect_at(&none, exe, Platform::Windows, &windows),
+            Channel::Other
+        );
+    }
+    assert_eq!(
+        *windows.asked.borrow(),
+        [r"C:\Users\u\scoop\shims", r"\\?\C:\Users\u\scoop\shims"]
+    );
+
+    let linux = FakeFs::default();
+    let both = env(Some("/home/u/OdyTTY.AppImage"), Some("/tmp/.mount_odyabc"));
+    assert_eq!(
+        detect_at(
+            &both,
+            "/tmp/.mount_odyabc/usr/bin/odytty",
+            Platform::Linux,
+            &linux
+        ),
+        Channel::AppImage
+    );
+    assert_eq!(*linux.asked.borrow(), ["/tmp/.mount_odyabc"]);
+}
+
+#[test]
+fn production_path_building_never_uses_the_host_separator() {
+    // Structural guard for the same rule, so a regression is caught on every
+    // host and not only on the one whose separator differs. Production code
+    // builds probe paths as text in the target platform's form; `Path::join`,
+    // `PathBuf::push`, and `MAIN_SEPARATOR` all follow the build host. A path
+    // joined with a string literal is the pattern this rejects.
+    let source = include_str!("../channel.rs");
+    let code: Vec<&str> = source
+        .lines()
+        .map(|line| line.split("//").next().unwrap_or(""))
+        .collect();
+    for (index, line) in code.iter().enumerate() {
+        for forbidden in [".join(\"", "MAIN_SEPARATOR", "Path::join", "PathBuf::push"] {
+            assert!(
+                !line.contains(forbidden),
+                "src/update/channel.rs:{}: {forbidden} builds a host-dependent path",
+                index + 1
+            );
+        }
     }
 }

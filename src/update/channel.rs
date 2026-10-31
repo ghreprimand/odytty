@@ -187,7 +187,11 @@ fn detect_homebrew(exe: &Path, fs: &dyn FsProbe) -> Option<Channel> {
     let bundle_end = parts.iter().position(|segment| segment.ends_with(".app"))?;
     let bundle: Vec<&String> = parts.iter().take(bundle_end + 1).collect();
     for prefix in BREW_PREFIXES {
-        let caskroom = PathBuf::from(prefix).join("Caskroom").join("odytty");
+        // Built as text with `/`: these are macOS paths whatever the build
+        // host, and `Path::join` would insert the host separator (a
+        // backslash on Windows), so the probe would ask about a path that
+        // cannot exist.
+        let caskroom = PathBuf::from(format!("{prefix}/Caskroom/odytty"));
         let linked = fs.link_targets_in_subdirs(&caskroom).iter().any(|target| {
             let target = segments(target);
             target.len() == bundle.len() && target.iter().zip(&bundle).all(|(a, b)| a == *b)
