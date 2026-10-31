@@ -157,6 +157,9 @@ pub(super) const CONFIRM_OPEN_LAYOUT_WIDTH: usize = 66;
 pub(super) const CONFIRM_OPEN_LAYOUT_ACTION_LINE: &str =
     "Open onto current?   [Enter] Replace   [A] Add   [Esc] Cancel";
 
+/// Preferred width (cells) of the first-launch update-check card.
+pub(super) const UPDATE_CONSENT_WIDTH: usize = 76;
+
 /// Compute the open overlay's cell geometry for a grid of `columns`×`rows`, or
 /// `None` when the overlay is closed or the grid is empty. The math is the exact
 /// rect [`apply_overlay`] draws into, so render and hit-test stay in lockstep.
@@ -214,6 +217,9 @@ pub(in crate::native) fn overlay_rect(
         OverlayMode::ConfirmOverwriteLayout => CONFIRM_OVERWRITE_LAYOUT_WIDTH,
         // Static open-layout mode dialog; same treatment.
         OverlayMode::ConfirmOpenLayout => CONFIRM_OPEN_LAYOUT_WIDTH,
+        // The consent card: wide enough for readable paragraphs; text is
+        // wrapped to whatever width the window allows.
+        OverlayMode::UpdateConsent => UPDATE_CONSENT_WIDTH,
     }
     .max(36)
     .min(columns);

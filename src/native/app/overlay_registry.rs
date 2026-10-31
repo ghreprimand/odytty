@@ -327,6 +327,7 @@ impl App {
         snapshot: &mut Snapshot,
         _ctx: &OverlayCtx,
     ) {
+        self.sync_update_surfaces();
         apply_overlay(snapshot, &mut self.overlay);
     }
 

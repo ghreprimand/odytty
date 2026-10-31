@@ -290,6 +290,7 @@ fn setting_info_covers_every_field_with_descriptions() {
             "reduced_motion",
             "cvd_mode",
             "cvd_strength",
+            "update_checks_enabled",
             "native_autoclose_ms",
         ]
     );

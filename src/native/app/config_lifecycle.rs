@@ -164,7 +164,7 @@ impl App {
     /// of changed keys or the failure text. Does not notify the overlay, so a
     /// caller composing its own result message (the profile manager) reports
     /// the real outcome instead of a later unconditional success line.
-    fn write_overlay_settings(
+    pub(super) fn write_overlay_settings(
         &mut self,
         changes: &[crate::settings::SettingEdit],
     ) -> Result<usize, String> {
@@ -637,6 +637,7 @@ impl App {
         };
 
         self.settings = next_settings;
+        self.update_settings_applied();
         self.publish_secure_keyboard_wish(self.settings.secure_keyboard_input);
         self.options = next_options;
         // Phase 2 output recording: fan the live `session_replay` state out to

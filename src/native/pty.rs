@@ -25,6 +25,10 @@ pub(super) enum UserEvent {
     /// A shared presentation device changed health. Global so tab transfers
     /// cannot make the notification depend on a stale session owner.
     GpuDeviceStateChanged,
+    /// The update service changed (a worker finished or a state write landed).
+    /// Global and payload-free: each window pulls what it needs from the
+    /// service, which revalidates it against revocation at that moment.
+    UpdateChanged,
     /// The shell's PTY reached EOF (shell exited): exit the loop.
     ShellExited { session: SessionToken },
     /// A background image upload finished successfully. The worker sends
@@ -141,6 +145,7 @@ impl UserEvent {
             | UserEvent::AutomationWake
             | UserEvent::WaylandTabDragWake
             | UserEvent::GpuDeviceStateChanged
+            | UserEvent::UpdateChanged
             | UserEvent::GlyphFallbackResolved
             | UserEvent::QuickTerminalRegistration { .. }
             | UserEvent::WaylandFileDrop { .. }

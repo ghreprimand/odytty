@@ -1762,6 +1762,14 @@ impl ApplicationHandler<UserEvent> for MultiWindowHost {
             self.refresh();
             return;
         }
+        // The update service is process-wide: every window pulls its state.
+        if matches!(event, UserEvent::UpdateChanged) {
+            for app in &mut self.windows {
+                app.apply_user_event(UserEvent::UpdateChanged);
+            }
+            self.refresh();
+            return;
+        }
         // A PTY pump wake or session event implies a redraw is wanted.
         self.note_watchdog_activity();
         // v0.15.0 A: a global-shortcut summon is not session-scoped. Drive the

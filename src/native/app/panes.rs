@@ -663,6 +663,7 @@ impl App {
                 rect
             }
             ModalLayer::Overlay => {
+                self.sync_update_surfaces();
                 apply_overlay(&mut overlay_snap, &mut self.overlay);
                 // Crop to the COMPOSITE rect, not the plain overlay rect: a
                 // menu-over-overlay context menu (navigator-row / connection-row)

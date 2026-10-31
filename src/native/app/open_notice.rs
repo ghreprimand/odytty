@@ -146,6 +146,11 @@ impl App {
             .map(|notice| notice.raised_at + NOTICE_DURATION)
     }
 
+    /// The update banner owns the row only when higher-priority notices are absent.
+    pub(super) fn update_banner_owns_notice_row(&self) -> bool {
+        self.open_notice.is_none() && self.osc52_prompt_overlay_signature().is_none()
+    }
+
     /// Render-cache fragment: the live message and its painted surface while a
     /// notice is visible (so the banner repaints when the text or the tone
     /// changes or it clears), `Inert` otherwise.
@@ -162,7 +167,13 @@ impl App {
                     NoticeTone::Neutral => NoticeSurface::Neutral,
                 },
             },
-            None => OverlayFragment::Inert,
+            None => match self.update_banner_signature() {
+                Some(text) => OverlayFragment::OpenNotice {
+                    text,
+                    surface: NoticeSurface::Neutral,
+                },
+                None => OverlayFragment::Inert,
+            },
         }
     }
 
@@ -177,6 +188,8 @@ impl App {
             return;
         }
         let Some(notice) = self.open_notice.as_ref() else {
+            // No transient notice: the update banner may own the row.
+            self.paint_update_banner_cells(snapshot);
             return;
         };
         let columns = snapshot.dimensions.columns;

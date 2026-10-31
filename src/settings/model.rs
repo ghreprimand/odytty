@@ -1108,6 +1108,10 @@ pub struct Settings {
     /// is enabled only while this is on and a window of this process has
     /// keyboard focus. Windows and Linux store the value and do not apply it.
     pub secure_keyboard_input: bool,
+    /// Optional release-metadata checks. Default off. Nothing in OdyTTY
+    /// contacts the network on its own unless this resolves to on (or the user
+    /// presses Check for updates). See `crate::update`.
+    pub update_checks_enabled: bool,
     pub key_bindings: Vec<KeyBindingOverride>,
     /// Multiplexer prefix chord (§7). `Some(Ctrl-b)` by default - the single
     /// new globally-captured key that opens the transient pane-command mode.
@@ -1631,6 +1635,7 @@ impl Default for Settings {
             bidi_direction: BidiDirection::LeftToRight,
             kitty_named_transports: DEFAULT_KITTY_NAMED_TRANSPORTS,
             secure_keyboard_input: DEFAULT_SECURE_KEYBOARD_INPUT,
+            update_checks_enabled: DEFAULT_UPDATE_CHECKS_ENABLED,
             key_bindings: Vec::new(),
             pane_prefix: default_pane_prefix(),
             cursor_style: CursorStyle::Block,

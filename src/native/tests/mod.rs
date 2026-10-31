@@ -348,6 +348,8 @@ mod tabs_sessions;
 mod theme_capture;
 mod triple_click_logical_line;
 mod ui_state_sync;
+mod update_notifications;
+mod update_notifications_off;
 mod viewport;
 mod wheel_zoom;
 mod window_menu_rows;

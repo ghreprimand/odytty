@@ -76,6 +76,7 @@ impl OverlayUi {
             OverlayMode::ConfirmRemoveHost => "Remove host?".to_owned(),
             OverlayMode::ConfirmOverwriteLayout => "Layout exists".to_owned(),
             OverlayMode::ConfirmOpenLayout => "Open layout".to_owned(),
+            OverlayMode::UpdateConsent => crate::update::consent::TITLE.to_owned(),
         }
     }
 
@@ -117,6 +118,7 @@ impl OverlayUi {
             | OverlayMode::ConfirmReplaceTab
             | OverlayMode::ConfirmRemoveHost
             | OverlayMode::ConfirmOverwriteLayout
+            | OverlayMode::UpdateConsent
             | OverlayMode::ConfirmOpenLayout => (false, false),
             OverlayMode::ConnectionForm => (false, false),
         }
@@ -188,6 +190,10 @@ impl OverlayUi {
             OverlayMode::ConfirmRemoveHost => format!("{:?}", self.confirm_remove_host),
             OverlayMode::ConfirmOverwriteLayout => format!("{:?}", self.confirm_overwrite_layout),
             OverlayMode::ConfirmOpenLayout => format!("{:?}", self.confirm_open_layout),
+            OverlayMode::UpdateConsent => format!(
+                "{:?}:{}",
+                self.update_consent_focus, self.update_consent_scroll
+            ),
             _ => return 0,
         };
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -282,6 +288,9 @@ pub(super) fn apply_panel(snapshot: &mut Snapshot, overlay: &mut OverlayUi, rect
     if overlay.mode == OverlayMode::Settings {
         overlay.panel.update_body_height(rect.body_height);
         overlay.panel.update_body_width(rect.body_width);
+    }
+    if overlay.mode == OverlayMode::UpdateConsent {
+        overlay.set_update_consent_size(rect.body_width, rect.body_height);
     }
     let lines = overlay.visible_lines(body_width, rect.body_height);
     // The replay preview's recorded rows paint the owners and spans the
@@ -875,6 +884,25 @@ impl OverlayUi {
                         bold: false,
                     },
                 ]
+            }
+            OverlayMode::UpdateConsent => {
+                let card = crate::update::consent::viewport(
+                    body_width,
+                    body_height,
+                    self.update_consent_focus,
+                    self.update_consent_scroll,
+                );
+                let last = card.button_row;
+                card.lines
+                    .into_iter()
+                    .enumerate()
+                    .map(|(row, text)| OverlayLine {
+                        text,
+                        focused: row == last,
+                        swatch: None,
+                        bold: row == last,
+                    })
+                    .collect()
             }
             // Static open-layout mode copy. Row 0 names the
             // layout being opened, row 1 blank, row 2 the three-way action line -

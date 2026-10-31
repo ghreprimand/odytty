@@ -22,6 +22,7 @@ impl SettingsPanel {
             path_picker: None,
             edits,
             environment_overrides: Vec::new(),
+            update: UpdatePanelView::initial(),
             surface_opaque: false,
             selected: 0,
             scroll: 0,
@@ -61,6 +62,96 @@ impl SettingsPanel {
                 explanation,
             }
         })
+    }
+
+    #[cfg(test)]
+    #[cfg_attr(not(feature = "update-check"), allow(dead_code))]
+    pub(in crate::native) fn open_about_for_test(&mut self) {
+        self.drill_into_section(SECTIONS.len());
+    }
+
+    /// Take the application's current update view. Rebuilds the Updates
+    /// section's rows in place when it is on screen, keeping the focused row.
+    /// Returns whether anything visible changed, so the caller can repaint.
+    pub(in crate::native) fn set_update_view(&mut self, view: UpdatePanelView) -> bool {
+        if self.update == view {
+            return false;
+        }
+        self.update = view;
+        if let SettingsLevel::SectionDetail { section_index } = self.level
+            && SECTIONS
+                .get(section_index)
+                .is_some_and(|section| section.name == "Updates")
+        {
+            let focused = self.entries.get(self.selected).map(|entry| entry.key);
+            self.entries = self.section_entries(section_index);
+            self.selected = focused
+                .and_then(|key| self.entries.iter().position(|entry| entry.key == key))
+                .unwrap_or(self.selected);
+            self.clamp();
+        }
+        true
+    }
+
+    /// The text under the focused row: the entry's help plus its variable and
+    /// range, or for the Updates rows whose text is live (status, update step)
+    /// the live text. The environment note for the update setting is prepended
+    /// so a user who set the variable is told what controls the process.
+    pub(super) fn detail_for(&self, entry: &SettingInfo) -> String {
+        match entry.key {
+            UPDATE_STATUS_KEY => match &self.update.env_note {
+                Some(note) => format!("{} {note}", self.update.status),
+                None => self.update.status.clone(),
+            },
+            UPDATE_STEP_KEY => self.update.step.clone(),
+            "update_checks_enabled" => match &self.update.env_note {
+                Some(note) => format!("{note} {}", setting_detail(entry)),
+                None => setting_detail(entry),
+            },
+            key if is_synthetic_key(key) => entry.description.to_owned(),
+            _ => setting_detail(entry),
+        }
+    }
+
+    /// The outcome of activating an Updates row, or `None` when `key` is not
+    /// one. Shared by the keyboard and pointer paths.
+    pub(super) fn update_row_outcome(&mut self, key: &str) -> Option<SettingsPanelOutcome> {
+        match key {
+            UPDATE_CHECK_KEY => Some(self.check_now_outcome()),
+            UPDATE_VIEW_KEY => {
+                self.message = Some("Opening the release page.".to_owned());
+                Some(SettingsPanelOutcome::UpdateAction(
+                    UpdateAction::ViewRelease,
+                ))
+            }
+            UPDATE_SKIP_KEY => {
+                self.message = Some("Skipping this version.".to_owned());
+                Some(SettingsPanelOutcome::UpdateAction(
+                    UpdateAction::SkipVersion,
+                ))
+            }
+            UPDATE_GUIDE_KEY => {
+                self.message = Some("Opening the install guide.".to_owned());
+                Some(SettingsPanelOutcome::UpdateAction(
+                    UpdateAction::InstallGuide,
+                ))
+            }
+            UPDATE_STATUS_KEY | UPDATE_STEP_KEY => {
+                self.message = None;
+                Some(SettingsPanelOutcome::Consumed)
+            }
+            _ => None,
+        }
+    }
+
+    /// Ask for one check, unless one is already running.
+    pub(super) fn check_now_outcome(&mut self) -> SettingsPanelOutcome {
+        if self.update.checking {
+            self.message = Some("A check is already running.".to_owned());
+            return SettingsPanelOutcome::Consumed;
+        }
+        self.message = Some("Checking for updates.".to_owned());
+        SettingsPanelOutcome::UpdateAction(UpdateAction::CheckNow)
     }
 
     /// Called by the render path immediately before `visible_lines` so that
@@ -147,7 +238,7 @@ impl SettingsPanel {
         for entry in &mut self.entries {
             // The synthetic action row carries no live value; skip it so it never
             // forces a spurious full rebuild (its value is static by design).
-            if entry.key == THEME_BUILDER_ACTION_KEY || entry.key == PROFILE_MANAGER_ACTION_KEY {
+            if is_synthetic_key(entry.key) {
                 continue;
             }
             if entry.key == "external_palette_status" {

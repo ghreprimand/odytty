@@ -27,6 +27,7 @@ mod input;
 mod navigator_context_menu;
 mod render;
 mod state;
+mod update_consent;
 
 fn snapshot(columns: usize, rows: usize) -> Snapshot {
     Snapshot {

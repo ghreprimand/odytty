@@ -55,6 +55,13 @@ pub(crate) mod test_stall;
 pub mod text;
 pub mod theme;
 pub mod theme_author;
+pub(crate) mod update;
+
+/// Take the prior-use snapshot (existence checks only; nothing is created or
+/// read). Called first in `main`, before logging or any state is created.
+pub fn capture_prior_use() {
+    update::prior_use::capture();
+}
 
 /// Serialize render-global readers and writers and restore entry state on
 /// scope exit, including nested scopes and unwinding. Color and byte-identity

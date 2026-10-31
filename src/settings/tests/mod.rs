@@ -42,6 +42,7 @@ mod profiles;
 mod quick_terminal;
 mod sh2;
 mod system_theme;
+mod update_checks;
 
 /// Count the `#[test]` functions in `source` that call
 /// `apply_reloadable_values` and name those that never take
@@ -184,6 +185,7 @@ fn every_reload_test_holds_the_render_globals_lock() {
         ("quick_terminal.rs", include_str!("quick_terminal.rs")),
         ("sh2.rs", include_str!("sh2.rs")),
         ("system_theme.rs", include_str!("system_theme.rs")),
+        ("update_checks.rs", include_str!("update_checks.rs")),
     ];
     let mut scanned: Vec<String> = sources.iter().map(|(file, _)| (*file).to_owned()).collect();
     scanned.sort();

@@ -896,6 +896,7 @@ impl App {
             self.close_search(true);
         }
         self.reset_pointer_state_for_overlay();
+        self.refresh_update_for_settings();
         // ABOUT: refresh the About data with the live GPU adapter before the
         // panel opens. Cheap to recompute; the adapter is present once the
         // renderer is up (`None` only on the headless/early path).
@@ -1001,6 +1002,13 @@ impl App {
     }
 
     pub(super) fn handle_overlay_key(&mut self, logical: &WinitKey, event_type: KeyEventType) {
+        // The first-launch update-check card is answered by key presses only: a
+        // held Enter from the welcome card (repeat) or a release must not
+        // answer a question the user has not read yet.
+        if self.overlay.is_update_consent() && event_type != KeyEventType::Press {
+            self.request_selection_redraw();
+            return;
+        }
         // Key-remap chord capture: when the key-remap modal is
         // armed to capture a chord, this MUST be the first thing we do - route
         // the raw key through `chord_from_winit` BEFORE the lossy
@@ -1024,6 +1032,16 @@ impl App {
         };
 
         self.commit_context_menu_scroll();
+        self.sync_update_surfaces();
+        if self.overlay.is_update_consent() {
+            let (columns, rows) = self.overlay_grid_dims();
+            if let Some(rect) = overlay_rect(&self.overlay, columns, rows) {
+                self.overlay
+                    .set_update_consent_size(rect.body_width, rect.body_height);
+            } else {
+                self.overlay.set_update_consent_size(0, 0);
+            }
+        }
         let outcome = self.overlay.handle_input(input);
         self.apply_overlay_outcome_with_policy(outcome, event_type == KeyEventType::Repeat);
         self.request_selection_redraw();

@@ -126,6 +126,7 @@ impl Settings {
             "bidi_direction" => self.bidi_direction.as_str().to_owned(),
             "kitty_named_transports" => bool_display(self.kitty_named_transports).to_owned(),
             "secure_keyboard_input" => bool_display(self.secure_keyboard_input).to_owned(),
+            "update_checks_enabled" => bool_display(self.update_checks_enabled).to_owned(),
             "synthetic_styles" => bool_display(self.synthetic_styles).to_owned(),
             "geometric_boxdraw" => bool_display(self.geometric_boxdraw).to_owned(),
             "box_thickness" => format_float(self.box_thickness),

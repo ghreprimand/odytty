@@ -307,6 +307,14 @@ impl App {
                 self.flush_pending_overlay_settings();
                 self.persist_first_run_config();
                 self.overlay.close();
+                // A brand-new install is then asked about update checks, once.
+                self.update_after_onboarding();
+            }
+            OverlayOutcome::UpdateAction(action) => {
+                self.apply_update_action(action);
+            }
+            OverlayOutcome::UpdateConsent(decision) => {
+                self.apply_update_consent(decision);
             }
             OverlayOutcome::OpenThemePicker => {
                 self.flush_pending_overlay_settings();

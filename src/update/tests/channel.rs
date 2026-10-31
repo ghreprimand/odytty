@@ -1,0 +1,302 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Channel detection: a tool is named only on evidence tying the running binary
+//! to it; every ambiguous case is the generic text.
+
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+use crate::update::channel::{Channel, ChannelEnv, FsProbe, INSTALL_GUIDE_URL, Platform, detect};
+
+#[derive(Default)]
+struct FakeFs {
+    canonical: HashMap<String, String>,
+    dirs: HashSet<String>,
+    links: HashMap<String, Vec<String>>,
+}
+
+impl FsProbe for FakeFs {
+    fn canonicalize(&self, path: &Path) -> Option<PathBuf> {
+        let key = path.to_string_lossy().into_owned();
+        Some(PathBuf::from(
+            self.canonical.get(&key).cloned().unwrap_or(key),
+        ))
+    }
+
+    fn is_dir(&self, path: &Path) -> bool {
+        self.dirs.contains(path.to_string_lossy().as_ref())
+    }
+
+    fn link_targets_in_subdirs(&self, dir: &Path) -> Vec<PathBuf> {
+        self.links
+            .get(dir.to_string_lossy().as_ref())
+            .map(|targets| targets.iter().map(PathBuf::from).collect())
+            .unwrap_or_default()
+    }
+}
+
+fn env(appimage: Option<&str>, appdir: Option<&str>) -> ChannelEnv {
+    ChannelEnv {
+        appimage: appimage.map(OsString::from),
+        appdir: appdir.map(OsString::from),
+    }
+}
+
+fn detect_at(env: &ChannelEnv, exe: &str, os: Platform, fs: &FakeFs) -> Channel {
+    detect(env, Path::new(exe), os, fs)
+}
+
+#[test]
+fn an_appimage_is_named_only_when_the_binary_is_under_appdir() {
+    let fs = FakeFs::default();
+    let both = env(Some("/home/u/OdyTTY.AppImage"), Some("/tmp/.mount_odyabc"));
+    assert_eq!(
+        detect_at(
+            &both,
+            "/tmp/.mount_odyabc/usr/bin/odytty",
+            Platform::Linux,
+            &fs
+        ),
+        Channel::AppImage
+    );
+    // A deb-installed OdyTTY started from a shell inside an AppImage inherits
+    // the variables but its executable is elsewhere.
+    assert_eq!(
+        detect_at(&both, "/usr/bin/odytty", Platform::Linux, &fs),
+        Channel::Other
+    );
+    // A sibling mount whose name merely starts the same is not "under" APPDIR.
+    assert_eq!(
+        detect_at(
+            &both,
+            "/tmp/.mount_odyabcd/usr/bin/odytty",
+            Platform::Linux,
+            &fs
+        ),
+        Channel::Other
+    );
+    // Either variable missing or empty is no evidence.
+    for partial in [
+        env(None, Some("/tmp/.mount_odyabc")),
+        env(Some("/x.AppImage"), None),
+        env(Some(""), Some("/tmp/.mount_odyabc")),
+        env(Some("/x.AppImage"), Some("")),
+    ] {
+        assert_eq!(
+            detect_at(
+                &partial,
+                "/tmp/.mount_odyabc/usr/bin/odytty",
+                Platform::Linux,
+                &fs
+            ),
+            Channel::Other
+        );
+    }
+    // The evidence is Linux-only.
+    assert_eq!(
+        detect_at(
+            &both,
+            "/tmp/.mount_odyabc/usr/bin/odytty",
+            Platform::MacOs,
+            &fs
+        ),
+        Channel::Other
+    );
+}
+
+#[test]
+fn scoop_needs_the_apps_layout_and_the_shims_folder() {
+    let mut fs = FakeFs::default();
+    fs.dirs.insert(r"C:\Users\u\scoop\shims".to_owned());
+    let none = env(None, None);
+    let exe = r"C:\Users\u\scoop\apps\odytty\0.17.5\odytty.exe";
+    assert_eq!(
+        detect_at(&none, exe, Platform::Windows, &fs),
+        Channel::Scoop
+    );
+    // Verbatim prefix as returned by canonicalize on Windows.
+    let mut verbatim = FakeFs::default();
+    verbatim
+        .dirs
+        .insert(r"\\?\C:\Users\u\scoop\shims".to_owned());
+    assert_eq!(
+        detect_at(
+            &none,
+            r"\\?\C:\Users\u\scoop\apps\odytty\0.17.5\odytty.exe",
+            Platform::Windows,
+            &verbatim
+        ),
+        Channel::Scoop
+    );
+    // A portable zip with the same file name, no shims folder: generic.
+    assert_eq!(
+        detect_at(
+            &none,
+            r"C:\Tools\odytty\odytty.exe",
+            Platform::Windows,
+            &FakeFs::default()
+        ),
+        Channel::Other
+    );
+    // The apps layout without a shims folder is not Scoop's.
+    assert_eq!(
+        detect_at(&none, exe, Platform::Windows, &FakeFs::default()),
+        Channel::Other
+    );
+    // A different app under Scoop's folder, or a wrong file name.
+    for other in [
+        r"C:\Users\u\scoop\apps\other\1.0\odytty.exe",
+        r"C:\Users\u\scoop\apps\odytty\0.17.5\other.exe",
+        r"C:\Users\u\scoop\apps\odytty\odytty.exe",
+    ] {
+        assert_eq!(
+            detect_at(&none, other, Platform::Windows, &fs),
+            Channel::Other,
+            "{other}"
+        );
+    }
+}
+
+#[test]
+fn a_cask_needs_a_link_whose_target_is_the_running_bundle() {
+    let none = env(None, None);
+    let exe = "/Applications/OdyTTY.app/Contents/MacOS/odytty";
+    let mut fs = FakeFs::default();
+    fs.links.insert(
+        "/opt/homebrew/Caskroom/odytty".to_owned(),
+        vec!["/Applications/OdyTTY.app".to_owned()],
+    );
+    assert_eq!(
+        detect_at(&none, exe, Platform::MacOs, &fs),
+        Channel::HomebrewCask
+    );
+    // The Intel prefix works the same way.
+    let mut intel = FakeFs::default();
+    intel.links.insert(
+        "/usr/local/Caskroom/odytty".to_owned(),
+        vec!["/Applications/OdyTTY.app".to_owned()],
+    );
+    assert_eq!(
+        detect_at(&none, exe, Platform::MacOs, &intel),
+        Channel::HomebrewCask
+    );
+    // A direct-zip copy in another location next to a cask install: the link
+    // points at the other bundle, so this one is not the cask's.
+    assert_eq!(
+        detect_at(
+            &none,
+            "/Users/u/Downloads/OdyTTY.app/Contents/MacOS/odytty",
+            Platform::MacOs,
+            &fs
+        ),
+        Channel::Other
+    );
+    // A stale or unrelated Caskroom entry (no link to this bundle).
+    let mut stale = FakeFs::default();
+    stale.links.insert(
+        "/opt/homebrew/Caskroom/odytty".to_owned(),
+        vec![
+            "/Applications/Old.app".to_owned(),
+            "/tmp/elsewhere".to_owned(),
+        ],
+    );
+    assert_eq!(
+        detect_at(&none, exe, Platform::MacOs, &stale),
+        Channel::Other
+    );
+    // No Caskroom at all, and a bundle name that only starts the same.
+    assert_eq!(
+        detect_at(&none, exe, Platform::MacOs, &FakeFs::default()),
+        Channel::Other
+    );
+    assert_eq!(
+        detect_at(
+            &none,
+            "/Applications/OdyTTY.app.bak/Contents/MacOS/odytty",
+            Platform::MacOs,
+            &fs
+        ),
+        Channel::Other
+    );
+    // Other platforms never read cask evidence.
+    assert_eq!(detect_at(&none, exe, Platform::Linux, &fs), Channel::Other);
+}
+
+#[test]
+fn a_formula_needs_the_cellar_path_under_a_known_prefix() {
+    let none = env(None, None);
+    let fs = FakeFs::default();
+    for exe in [
+        "/opt/homebrew/Cellar/odytty/0.17.5/bin/odytty",
+        "/usr/local/Cellar/odytty/0.17.5/bin/odytty",
+    ] {
+        assert_eq!(
+            detect_at(&none, exe, Platform::MacOs, &fs),
+            Channel::HomebrewFormula,
+            "{exe}"
+        );
+    }
+    for exe in [
+        // A custom prefix is ambiguous.
+        "/Users/u/brew/Cellar/odytty/0.17.5/bin/odytty",
+        // Another formula, or the Cellar directory itself.
+        "/opt/homebrew/Cellar/other/1.0/bin/odytty",
+        "/opt/homebrew/Cellar/odytty",
+        "/opt/homebrew/bin/odytty",
+        // A symlink that was not resolved is not evidence.
+        "/usr/local/bin/odytty",
+    ] {
+        assert_eq!(
+            detect_at(&none, exe, Platform::MacOs, &fs),
+            Channel::Other,
+            "{exe}"
+        );
+    }
+}
+
+#[test]
+fn unknown_packages_get_the_generic_text_with_the_guide() {
+    let none = env(None, None);
+    let fs = FakeFs::default();
+    for (exe, os) in [
+        ("/usr/bin/odytty", Platform::Linux),
+        ("/usr/local/bin/odytty", Platform::Linux),
+        ("/home/u/.local/bin/odytty", Platform::Linux),
+        ("/home/u/odytty/target/release/odytty", Platform::Linux),
+        (r"C:\Program Files\odytty\odytty.exe", Platform::Windows),
+        ("/whatever/odytty", Platform::Other),
+    ] {
+        assert_eq!(detect_at(&none, exe, os, &fs), Channel::Other, "{exe}");
+    }
+    let generic = Channel::Other.hint();
+    assert!(generic.contains("install guide"));
+    assert!(!generic.contains("brew") && !generic.contains("scoop"));
+    assert!(INSTALL_GUIDE_URL.starts_with("https://github.com/ghreprimand/odytty/"));
+}
+
+#[test]
+fn the_hints_match_the_install_guide_and_never_use_dashes() {
+    let guide = include_str!("../../../docs/install.md");
+    for (channel, commands) in [
+        (Channel::Scoop, &["scoop update", "scoop update odytty"][..]),
+        (Channel::HomebrewCask, &["brew upgrade --cask odytty"][..]),
+        (Channel::HomebrewFormula, &["brew upgrade odytty"][..]),
+    ] {
+        let hint = channel.hint();
+        for command in commands {
+            assert!(hint.contains(command), "{channel:?}: {command}");
+            assert!(guide.contains(command), "docs/install.md lacks {command}");
+        }
+        assert!(hint.contains("can lag a release"));
+    }
+    assert!(guide.contains("AppImageUpdate"));
+    for channel in [
+        Channel::AppImage,
+        Channel::Scoop,
+        Channel::HomebrewCask,
+        Channel::HomebrewFormula,
+        Channel::Other,
+    ] {
+        assert!(!channel.hint().contains('\u{2014}'), "{channel:?}");
+    }
+}

@@ -22,7 +22,8 @@ pub(super) fn setting_group_rank(group: &str) -> usize {
         "Sessions" => 12,
         "Clipboard" => 13,
         "Accessibility" => 14,
-        "Development" => 15,
+        "Updates" => 15,
+        "Development" => 16,
         _ => 99,
     }
 }

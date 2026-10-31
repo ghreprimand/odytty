@@ -41,7 +41,7 @@ use crate::logging::state_log_dir;
 pub(crate) const SNAPSHOT_VERSION: u32 = 1;
 
 /// Basename of the single whole-app autosave snapshot in the state dir.
-const SNAPSHOT_FILE: &str = "workspaces.json";
+const SNAPSHOT_FILE: &str = crate::update::prior_use::WORKSPACES_FILE;
 
 /// Subdirectory of the state dir that will hold named layouts. Declared
 /// here so the on-disk layout is fixed up front; saved layouts write `<name>.json`

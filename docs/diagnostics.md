@@ -4,8 +4,15 @@ OdyTTY keeps a small, local diagnostics trail so a misbehaving session can be
 investigated after the fact. Routine diagnostics are designed to exclude typed
 input and program output; panic payloads and error strings need separate review
 before sharing. Everything here is a local file or stderr: there is no
-telemetry, no crash-reporting service, no network egress of any kind. That is a
-deliberate, permanent project stance, not a default you can accidentally flip.
+telemetry, no crash-reporting service, and no upload of logs or records.
+Diagnostics never leave the machine. OdyTTY's only automatic network request is
+the optional update check. It is off by default and fetches public release
+metadata from api.github.com with a fixed User-Agent and no user or device
+identifier of its own. GitHub sees the network address and timing; a proxy or
+network operator can see the host. No update is downloaded or installed. The
+check logs only an outcome class (never headers, response text, addresses, or
+proxy settings). Diagnostics stay local. The check runs only if the user enables
+automatic checks or requests a manual check.
 
 This document covers where the logs live on each platform, how large they can
 grow, what is and is not captured, and the opt-in trace gates.

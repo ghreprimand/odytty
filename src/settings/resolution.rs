@@ -556,6 +556,12 @@ impl Settings {
             DEFAULT_SECURE_KEYBOARD_INPUT,
             &mut warn,
         );
+        let update_checks_enabled = parse_bool_setting(
+            get(UPDATE_CHECKS_ENABLED_ENV).as_deref(),
+            UPDATE_CHECKS_ENABLED_ENV,
+            DEFAULT_UPDATE_CHECKS_ENABLED,
+            &mut warn,
+        );
         let key_bindings = parse_key_bindings(get(KEYBINDS_ENV).as_deref(), &mut warn);
         let pane_prefix = parse_pane_prefix(get(PANE_PREFIX_ENV).as_deref(), &mut warn);
         let cursor_style = parse_cursor_style_setting(get(CURSOR_STYLE_ENV).as_deref(), &mut warn);
@@ -1075,6 +1081,7 @@ impl Settings {
             bidi_direction,
             kitty_named_transports,
             secure_keyboard_input,
+            update_checks_enabled,
             key_bindings,
             pane_prefix,
             cursor_style,

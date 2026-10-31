@@ -3,8 +3,7 @@
 OdyTTY provides controls for legibility. This page collects
 the accessibility-oriented controls: the minimum-contrast target,
 color-vision-deficiency adaptation, dimming, motion, and the bell. Everything
-here is local - there is no telemetry, account, or network call involved in any
-of it. For the full config-key table see [`runtime-knobs.md`](runtime-knobs.md);
+here is local - there is no telemetry or account involved in any of it. For the full config-key table see [`runtime-knobs.md`](runtime-knobs.md);
 for keyboard control see [`keybindings.md`](keybindings.md).
 
 ## Minimum-contrast floor
@@ -237,8 +236,9 @@ See [`effects.md`](effects.md#window-transparency) for the settings.
 ## Privacy
 
 None of these features phone home. OdyTTY has no telemetry, analytics, crash
-reporting, account, cloud sync, or update ping; first-run state is just the
-presence of your `odytty.conf`. See the Privacy & Data Posture section of
+reporting, account, or cloud sync, and its only automatic network request is the
+optional, off-by-default update check; first-run state is just the presence of
+your `odytty.conf`. See the Privacy & Data Posture section of
 [`../SPEC.md`](../SPEC.md).
 
 ## See also

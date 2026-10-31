@@ -71,6 +71,12 @@ pub(in crate::native) enum OverlayOutcome {
     /// the overlay stays open and nothing is applied or saved.
     CaptureThemeColors,
     OpenKeyBindings,
+    /// An update action chosen in Settings or About (check now, view release,
+    /// skip this version, install guide). The App performs it.
+    UpdateAction(crate::update::view::UpdateAction),
+    /// The first-launch update-check card was answered. The overlay has closed
+    /// itself; the App records the answer.
+    UpdateConsent(crate::update::consent::Decision),
     /// Open the font-family picker. Emitted from the Fonts
     /// section's `font_family` row.
     OpenFontPicker,
@@ -583,6 +589,10 @@ pub(in crate::native) enum OverlayMode {
     /// the current one (emits [`OverlayOutcome::OpenLayoutAdd`]), `[Esc]` cancels.
     /// The layout name is carried on the overlay (`confirm_open_layout`).
     ConfirmOpenLayout,
+    /// The first-launch update-check card. A static two-button card: Keep off
+    /// (the initial focus; Esc) or Enable checks. It opens only after its
+    /// once-only marker is saved.
+    UpdateConsent,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

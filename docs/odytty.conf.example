@@ -521,6 +521,18 @@ osc52_read = off
 cvd_mode = off
 cvd_strength = 1.0
 
+# Update checks. Off by default, and OdyTTY never turns them on by itself.
+# When on, automatic checks read public latest-release information from
+# api.github.com at most once a day on a background thread. The request carries
+# a fixed User-Agent and no OdyTTY version or system.
+# No user or device identifier supplied by OdyTTY is sent.
+# GitHub sees the network address and timing; a proxy or network operator can
+# see the host. No update is downloaded or installed.
+# ODYTTY_UPDATE_CHECKS_ENABLED overrides this key. Settings, Updates lists the
+# key and a Check for updates action that works with this off. Manual checks
+# have a 30-second cooldown.
+update_checks_enabled = off
+
 # Development smoke helper. Leave unset for normal interactive use.
 # Startup-only; changing it in a live config file has no effect.
 # native_autoclose_ms = 600

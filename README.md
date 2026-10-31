@@ -166,8 +166,14 @@ sessions.
   145 built-in themes, user themes and a theme builder, backgrounds,
   transparency, and bloom, CRT, and retro effects, with config-file hot reload.
 - **Accessibility and privacy:** contrast, color-vision, dimming, and motion
-  controls. No telemetry, analytics, crash reporting, account, cloud sync, or
-  update ping; network actions are explicit and user-initiated.
+  controls. No telemetry, analytics, crash reporting, account, or cloud sync.
+  The one request OdyTTY can make on its own is an optional once-a-day check
+  for a newer release. It is off until you turn it on. It contacts
+  api.github.com for the public release record with a fixed User-Agent and no
+  user or device identifier of its own. GitHub sees the network address and
+  timing; a proxy or network operator on the path can see the host. No update
+  is downloaded or installed. Every other network
+  action is explicit and user-initiated.
 
 ## Status
 

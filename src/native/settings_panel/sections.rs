@@ -72,6 +72,10 @@ pub(super) const SECTIONS: &[Section] = &[
         groups: &["Profiles"],
     },
     Section {
+        name: "Updates",
+        groups: &["Updates"],
+    },
+    Section {
         name: "Advanced",
         groups: &["Accessibility", "Development"],
     },

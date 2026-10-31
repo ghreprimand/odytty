@@ -381,6 +381,9 @@ pub(in crate::native) struct App {
     /// security notices. `None` on the idle path, so the default render path is
     /// byte-identical. Auto-expires after [`open_notice::NOTICE_DURATION`].
     pub(super) open_notice: Option<open_notice::OpenNotice>,
+    /// Optional update notifications: this window's vote, retained results,
+    /// banner, and first-launch card state. Idle and silent with checks off.
+    pub(super) update: update_ui::UpdateUi,
     /// OSC 52 write authority is native-window state: one bounded pending
     /// request, ephemeral per-PTY consent, and the neutral-notice rate limit.
     pub(super) osc52_write: osc52::Osc52WriteState,
@@ -829,6 +832,7 @@ impl App {
         let prefix_engine = PrefixEngine::from_settings(&settings);
         let autoclose = settings.native_autoclose;
         let themed_ui_roles = settings.themed_ui_roles;
+        let update = update_ui::UpdateUi::new(&settings, provisional);
         let mut overlay = OverlayUi::new(&settings);
         overlay.set_settings_environment_overrides(settings_reloader.environment_override_keys());
         let last_active_session = sessions.active_id();
@@ -930,6 +934,7 @@ impl App {
             bell_flash_next_frame: None,
             bell_flash_epoch: 0,
             open_notice: None,
+            update,
             osc52_write: osc52::Osc52WriteState::default(),
             click_hint: click_hint::ClickHintState::default(),
             transient_hud: transient_hud::TransientHud::default(),
@@ -1056,12 +1061,19 @@ impl App {
         #[cfg(not(test))]
         {
             let onboarding_override = std::env::var_os("ODYTTY_ONBOARDING").is_some();
-            if !provisional
-                && should_show_onboarding(onboarding_override, app.settings_reloader.config_path())
-            {
+            let config_path = app.settings_reloader.config_path();
+            if !provisional && should_show_onboarding(onboarding_override, config_path) {
                 app.overlay.open_onboarding();
+                // The update-check card follows the welcome card only on a
+                // brand-new install: the config file really is absent (a forced
+                // welcome card on an existing config never leads to it).
+                app.update.note_first_run(
+                    config_path.is_some_and(|path| !path.exists()),
+                    config_path.is_some(),
+                );
             }
         }
+        app.update_start();
         // Phase 2 output recording: seed the initial session's recorder with the
         // configured `session_replay` state at startup, so a window launched
         // with recording already enabled records from the first output. Off (the

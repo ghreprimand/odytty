@@ -194,6 +194,14 @@ pub fn run_native(options: NativeOptions, settings: Settings) -> Result<(), Nati
     // on both, so two windows never race on `workspaces.json`.
     let instance_lock = instance_lock::PrimaryInstanceLock::acquire();
     let is_primary = instance_lock.is_some();
+    // Optional update notifications: only the primary process schedules
+    // automatic checks, and a finished worker wakes the loop through one
+    // payload-free event. Installing these starts nothing.
+    crate::update::runtime::set_primary(is_primary);
+    let update_wake = event_loop.create_proxy();
+    crate::update::runtime::install_waker(move || {
+        let _ = update_wake.send_event(UserEvent::UpdateChanged);
+    });
 
     // Select the presentation theme once via Settings and apply its default cell
     // colors process-wide before any rendering. This only

@@ -1201,6 +1201,52 @@ in-memory set. It is never saved, and a new pane does not join on its own.
   the bounded paragraph size limit the work, but a hostile installed font can
   still make a shaping call slow.
 
+### B26 - Optional update check
+
+- **Attacker control:** the network path and the server's answer (a captive
+  portal, a TLS-inspecting proxy, or a hostile server): any status, header
+  block, body, redirect, TLS behavior, or delay. A2 for the state file, which
+  a same-user attacker can edit.
+- **Trust assumption:** the answer is untrusted text that is reduced to one
+  version number, and nothing else from it is kept. The check never downloads,
+  installs, or runs anything, and never opens an address taken from the answer:
+  the release page is built locally from the parsed version.
+- **Current default:** off. The only outbound connection OdyTTY makes by
+  itself is the optional update check: one HTTPS GET to api.github.com, with
+  redirects and cookies off, a 32 KiB header limit, a 64 KiB body limit,
+  strict typed parsing of four fields, a 5 second limit, and a fixed
+  User-Agent. A first-launch notice on new installs asks once; the answer is
+  reversible in Settings, and `ODYTTY_UPDATE_CHECKS_ENABLED` overrides the
+  config file. A manual Check for updates makes one request and changes no
+  setting.
+- **Validation and caps:** a durable reservation under one cross-process lock
+  (fresh setting resolution, eligibility, and the reservation write together;
+  any lock or write failure means no request) and an in-process start gate that
+  is asked immediately before name resolution and again before the connection,
+  ordered against revocation by one mutex. A result whose permit was revoked is
+  dropped and never displayed; the persisted result is shown only while checks
+  are on. The automatic daily cap, backoff after failures, and a 30-second
+  manual cooldown bound the rate. The state file is at most 1 KiB, owner-private on Unix, and rewritten
+  when malformed.
+- **Failure behavior:** quiet. Automatic failures show nothing; manual
+  failures name the class in plain words. An oversize, malformed, redirected,
+  or unexpected answer is a counted failure with backoff, never a partial
+  result.
+- **Privacy:** GitHub sees the network address and timing; a proxy or network
+  operator can see the host. No terminal content, usage data, OdyTTY version,
+  system, or user or device identifier is supplied by OdyTTY, and no cookies
+  are stored. Only an outcome class is logged.
+- **Required coverage:** offline injected-transport tests for revocation at
+  every boundary, hostile response and state-file tables, clock rollback,
+  cross-process reservation races, and a structural audit
+  (`tests/network_audit_boundaries.rs`) that pins where the HTTP and JSON
+  crates, sockets, name resolution, and the single fetched address may appear.
+- **Residual risk:** the TLS stack (rustls with bundled roots) and the HTTP
+  parser are third-party code handling untrusted bytes in process, and an
+  abort-on-panic hook means a latent parser panic would end the process; the
+  update code itself contains no panicking construct on untrusted data (pinned
+  by test).
+
 ## Platform process and privilege boundaries
 
 ### Linux

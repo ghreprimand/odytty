@@ -25,6 +25,7 @@ the install is versioned, owned, removable, and visible to Odyssey-Mon.
   - [Verify a signed release download](#verify-a-signed-release-download)
   - [Verify build provenance](#verify-build-provenance)
   - [What signing does and does not cover](#what-signing-does-and-does-not-cover)
+- [Update Notifications](#update-notifications)
 - [Linux](#linux)
   - [Installer and verified manual download](#installer-and-verified-manual-download)
   - [.deb (Debian, Ubuntu, Mint, Pop)](#deb-debian-ubuntu-mint-pop)
@@ -190,6 +191,27 @@ The canonical platform-signing boundary and its cost rationale are recorded in
 [the release guide](release.md#platform-code-signing-boundary). Verifying the
 manifest signature and the attestation establishes that a download is the
 artifact this project built; it does not suppress operating-system warnings.
+
+## Update Notifications
+
+OdyTTY can tell you when a newer release exists. This is off by default.
+A new install asks once on first launch; turn it on or off at any time in
+Settings, Updates, or press Check for updates there. When enabled, OdyTTY
+automatically asks api.github.com for the public latest-release record at most
+once a day. Manual checks work with automatic checks off and have a 30-second
+cooldown. The request carries a fixed User-Agent and no user or device identifier
+of its own. GitHub sees the network address and timing; a proxy or network
+operator on the path can see the host. The notice offers View release and Skip this version, and Settings,
+Updates keeps both available. OdyTTY never downloads or installs an update.
+Where it can tell how it was installed (AppImage, Scoop, Homebrew) it names
+that tool's update command; otherwise it points to this guide. A package
+source can lag a release by a short time.
+
+Proxies are read from the `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` and
+`NO_PROXY` environment variables only; a program started from a desktop
+launcher may not see variables set in a shell profile. Networks that inspect
+TLS with their own certificate make the check fail quietly.
+`ODYTTY_UPDATE_CHECKS_ENABLED` overrides the configuration file.
 
 ## Linux
 
@@ -400,7 +422,9 @@ such as [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate)
 can use it to check for and download updates.
 Version 0.16.0 and earlier contain no update information: replace those files
 manually once to move to an update-capable version. OdyTTY itself performs no
-automatic update check. Before running an updated file, verify its entry in
+automatic update check unless the optional update notification is on; that
+check fetches only release metadata and never downloads or installs an update
+(see [Update Notifications](#update-notifications)). Before running an updated file, verify its entry in
 the signed `SHA256SUMS`; the zsync SHA-1 is transfer integrity, not release
 authentication.
 
@@ -459,6 +483,9 @@ publish runbook live in `dist/aur/`), or use the always-latest download links
 below.
 
 ### Updating
+
+OdyTTY can also tell you when a newer release exists; see
+[Update Notifications](#update-notifications).
 
 Use the same method that installed OdyTTY. The stable download aliases always
 point at the newest release.
@@ -624,6 +651,9 @@ each new version automatically shortly after the release publishes, so
 `brew upgrade` picks it up.
 
 ### Updating
+
+OdyTTY can also tell you when a newer release exists; see
+[Update Notifications](#update-notifications).
 
 **Cask (recommended):** refresh to the newest release. `brew update` refreshes the tap first so a just-published version is visible:
 
@@ -829,6 +859,9 @@ covered by historical Windows device passes, blocking Windows CI, and the
 cover every ConPTY application, IME, GPU, or Windows hardware configuration.
 
 ### Updating
+
+OdyTTY can also tell you when a newer release exists; see
+[Update Notifications](#update-notifications).
 
 **Scoop (recommended):** refresh to the newest release. `scoop update` refreshes the bucket first so a just-published version is visible:
 

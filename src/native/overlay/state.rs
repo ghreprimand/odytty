@@ -132,6 +132,11 @@ pub(in crate::native) struct OverlayUi {
     /// them beside it. `None` when the dialog is not open. It keys the render
     /// signature through `dialog_payload`.
     pub(super) confirm_open_layout: Option<String>,
+    /// Which button of the first-launch update-check card has focus. Starts on
+    /// Keep off every time the card opens.
+    pub(super) update_consent_focus: crate::update::consent::Decision,
+    pub(super) update_consent_scroll: usize,
+    pub(super) update_consent_size: (usize, usize),
 }
 
 impl Default for OverlayUi {
@@ -176,6 +181,9 @@ impl OverlayUi {
             confirm_remove_host: None,
             confirm_overwrite_layout: None,
             confirm_open_layout: None,
+            update_consent_focus: crate::update::consent::Decision::KeepOff,
+            update_consent_scroll: 0,
+            update_consent_size: (0, 0),
         }
     }
 
@@ -284,6 +292,26 @@ impl OverlayUi {
         self.panel.selected_info_for_test()
     }
 
+    #[cfg(test)]
+    pub(in crate::native) fn palette_entry_labels_for_test(&self) -> Vec<String> {
+        self.command_palette.entry_labels_for_test()
+    }
+
+    #[cfg(test)]
+    #[cfg_attr(not(feature = "update-check"), allow(dead_code))]
+    pub(in crate::native) fn open_about_for_test(&mut self) {
+        self.panel.open_about_for_test();
+    }
+
+    /// Hand the Settings panel the application's current update view. Returns
+    /// whether it changed what the panel shows.
+    pub(in crate::native) fn set_update_view(
+        &mut self,
+        view: crate::update::view::PanelView,
+    ) -> bool {
+        self.panel.set_update_view(view)
+    }
+
     /// Refresh the read-only About data on the settings panel (ABOUT). Called by
     /// the App when toggling the settings overlay so the About view reflects the
     /// live GPU adapter (available once the renderer is up).
@@ -327,6 +355,7 @@ impl OverlayUi {
         self.confirm_remove_host = None;
         self.confirm_overwrite_layout = None;
         self.confirm_open_layout = None;
+        self.update_consent_focus = crate::update::consent::Decision::KeepOff;
     }
 
     pub(in crate::native) fn open_theme_picker(&mut self, settings: &Settings) {
@@ -658,6 +687,11 @@ impl OverlayUi {
         self.open && self.mode == OverlayMode::ConfirmOverwriteLayout
     }
 
+    /// Whether the first-launch update-check card is the active overlay.
+    pub(in crate::native) fn is_update_consent(&self) -> bool {
+        self.open && self.mode == OverlayMode::UpdateConsent
+    }
+
     /// Whether the open-layout mode dialog is the active overlay mode.
     /// Used by the App's test seam to assert the dialog opened.
     #[cfg(test)]
@@ -811,6 +845,7 @@ impl OverlayUi {
             | OverlayMode::ConfirmReplaceTab
             | OverlayMode::ConfirmRemoveHost
             | OverlayMode::ConfirmOverwriteLayout
+            | OverlayMode::UpdateConsent
             | OverlayMode::ConfirmOpenLayout => {}
             OverlayMode::ConnectionForm => {}
         }
@@ -856,6 +891,7 @@ impl OverlayUi {
             | OverlayMode::ConfirmReplaceTab
             | OverlayMode::ConfirmRemoveHost
             | OverlayMode::ConfirmOverwriteLayout
+            | OverlayMode::UpdateConsent
             | OverlayMode::ConfirmOpenLayout => {}
             OverlayMode::ConnectionForm => {}
         }
@@ -948,6 +984,7 @@ impl OverlayUi {
                 OverlayOutcome::OpenProfileManager
             }
             SettingsPanelOutcome::OpenKeyBindings => OverlayOutcome::OpenKeyBindings,
+            SettingsPanelOutcome::UpdateAction(action) => OverlayOutcome::UpdateAction(action),
             SettingsPanelOutcome::OpenFontPicker => {
                 self.picker_return = Some(PickerReturn {
                     level: self.panel.current_level(),

@@ -51,6 +51,9 @@ pub const KITTY_NAMED_TRANSPORTS_ENV: &str = "ODYTTY_KITTY_NAMED_TRANSPORTS";
 /// Process-wide secure keyboard entry. Honored on macOS only. On Windows and
 /// Linux the key is accepted and ignored.
 pub const SECURE_KEYBOARD_INPUT_ENV: &str = "ODYTTY_SECURE_KEYBOARD_INPUT";
+/// Optional update checks (`update_checks_enabled`). Off by default; the only
+/// switch that lets OdyTTY contact the network on its own.
+pub const UPDATE_CHECKS_ENABLED_ENV: &str = "ODYTTY_UPDATE_CHECKS_ENABLED";
 pub const KEYBINDS_ENV: &str = "ODYTTY_KEYBINDS";
 pub const PANE_PREFIX_ENV: &str = "ODYTTY_PANE_PREFIX";
 pub const CURSOR_STYLE_ENV: &str = "ODYTTY_CURSOR_STYLE";
@@ -213,6 +216,7 @@ pub(crate) const SETTING_ENV_KEYS: &[&str] = &[
     BIDI_DIRECTION_ENV,
     KITTY_NAMED_TRANSPORTS_ENV,
     SECURE_KEYBOARD_INPUT_ENV,
+    UPDATE_CHECKS_ENABLED_ENV,
     KEYBINDS_ENV,
     PANE_PREFIX_ENV,
     CURSOR_STYLE_ENV,
@@ -754,6 +758,10 @@ pub const DEFAULT_KITTY_NAMED_TRANSPORTS: bool = false;
 /// Process-wide secure keyboard entry (`ODYTTY_SECURE_KEYBOARD_INPUT`). Off by
 /// default; only macOS applies it.
 pub const DEFAULT_SECURE_KEYBOARD_INPUT: bool = false;
+
+/// Optional release-metadata checks (`ODYTTY_UPDATE_CHECKS_ENABLED`). Off by
+/// default on every platform and for every existing config.
+pub const DEFAULT_UPDATE_CHECKS_ENABLED: bool = false;
 
 /// OSC 52 clipboard read replies (`ODYTTY_OSC52_READ`). Off by default.
 pub const DEFAULT_OSC52_READ: bool = false;

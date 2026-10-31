@@ -343,8 +343,9 @@ actions when they conflict with a TUI.
 
 ### Privacy Posture
 
-No telemetry, no cloud, no account - fully local. The
-absence of any phone-home path is a deliberate, stated feature.
+No telemetry, no cloud, no account. The only network request OdyTTY can make
+by itself is the optional, off-by-default update check; the absence of any
+other phone-home path is a deliberate, stated feature.
 
 ### Licensing And Project Identity
 
@@ -700,8 +701,8 @@ is opt-in or configurable and never disturbs an application's own mouse handling
 
 ## Track 8 - Positioning And Performance Posture
 
-Privacy as a stated feature - no telemetry, no cloud, no account, fully local
-and open - ships today (see [Shipped Foundations](#shipped-foundations)).
+Privacy as a stated feature - no telemetry, no cloud, no account, local by
+default and open - ships today (see [Shipped Foundations](#shipped-foundations)).
 
 - **Later - Performance-tuning knob** (repaint cadence / input delay) only after
   a measured latency baseline exists. No unbacked performance claims.
@@ -919,7 +920,9 @@ Recorded so the boundary is deliberate and not relitigated by default.
 - **AI / agentic / natural-language-to-shell features.** An explicit non-goal,
   not a deferred feature.
 - **Telemetry, cloud sync, accounts, or team features.** Against the private,
-  local, no-telemetry direction - their *absence* is a deliberate feature.
+  local, no-telemetry direction - their *absence* is a deliberate feature. An
+  opt-in update check that sends no user or device identifier of its own is not
+  telemetry.
 - **Scripted / Lua configuration and plugin or extension runtimes.** A
   heavyweight dependency and a hand-editing surface, in direct conflict with the
   no-hand-edit configuration goal.

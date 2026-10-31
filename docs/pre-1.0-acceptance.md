@@ -302,8 +302,9 @@ Requirements:
 - A telemetry-free, opt-in reporting program: public report templates, a
   defined observation period measured in weeks, a minimum evidence
   expectation, privacy guidance, an issue taxonomy, and a way to distinguish
-  independent human use from automated runs. No analytics and no update ping
-  are added to the product to satisfy this gate.
+  independent human use from automated runs. No analytics is added to the
+  product to satisfy this gate, and the optional update check is not used for
+  evidence.
 - The observation period completes at the agreed cohort size, tracking crashes,
   compatibility failures, resource growth over long sessions,
   platform-specific defects, severity, and time-to-reproduce.

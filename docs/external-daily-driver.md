@@ -52,9 +52,10 @@ in this document are structural examples, not proposed numbers or decisions.
 
 The program is telemetry-free by construction:
 
-- OdyTTY gains no analytics, telemetry, crash-reporting service, update ping,
-  account, tracking identifier, background upload, or product-improvement
-  network request.
+- OdyTTY gains no analytics, telemetry, crash-reporting service, account,
+  tracking identifier, background upload, or product-improvement network
+  request for this program. The optional update check is separate and is not
+  part of evidence collection.
 - Enrollment and every submission are explicit human actions outside the
   application. Silence produces no record.
 - The application does not generate a participant identifier. A public record

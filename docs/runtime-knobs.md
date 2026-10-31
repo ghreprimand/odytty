@@ -215,6 +215,7 @@ environment variable was not set at startup.
 | `smart_ctrl_c` | `ODYTTY_SMART_CTRL_C` | `off`, `copy-or-interrupt` | `copy-or-interrupt` |
 | `cvd_mode` | `ODYTTY_CVD_MODE` | `off`, `protan`, `deutan`, `tritan` | `off` |
 | `cvd_strength` | `ODYTTY_CVD_STRENGTH` | Float, `0.0..=1.0` | `1.0` |
+| `update_checks_enabled` | `ODYTTY_UPDATE_CHECKS_ENABLED` | `on`, `off` | `off` |
 | `native_autoclose_ms` | `ODYTTY_NATIVE_AUTOCLOSE_MS` | Positive integer ms | unset |
 
 [^curvature-config-only]: `crt_curvature` is a config-file / environment-only
@@ -617,6 +618,21 @@ temporary-file, and POSIX shared-memory transports named by terminal output
 require `kitty_named_transports = on`; the default rejects them before local
 file or shared-memory I/O. See [Graphics Protocol Support](graphics.md) before
 granting that authority to output from an SSH or other remote session.
+
+### Update checks (`update_checks_enabled`)
+
+`update_checks_enabled` (`ODYTTY_UPDATE_CHECKS_ENABLED`) is off by default on
+every platform and for every existing config. The environment variable wins
+over the config file, as for every setting. When on, a check reads the public
+latest-release information from `api.github.com` on a background thread.
+Automatic checks run at most once a day; manual checks have a 30-second
+cooldown and work while automatic checks are off. The request carries a fixed
+User-Agent and no OdyTTY version, system, or user or device identifier supplied
+by OdyTTY. GitHub sees the network address and timing, and a proxy or network
+operator can see the host. No update is
+downloaded or installed. Every unreadable or unparsable value resolves to off.
+Settings, Updates lists the setting with a Check for updates action that works
+with it off; see [Update Notifications](features.md#update-notifications).
 
 ### Use Startup Smoke Timing
 

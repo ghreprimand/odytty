@@ -223,6 +223,9 @@ mod test_seams;
 mod tests;
 mod theme_roles;
 mod transient_hud;
+mod update_ui;
+#[cfg(all(test, feature = "update-check"))]
+pub(super) use update_ui::ConsentFlow;
 mod watchdog_probe;
 // `pub(in crate::native)` so sibling modules outside `app` (e.g. `session`, whose
 // remote-cleanup ssh spawn is a fourth console-child site) can reach the

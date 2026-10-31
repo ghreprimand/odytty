@@ -86,7 +86,10 @@ predictable behavior matter more than effects, themes, or nonstandard features.
 The privacy guarantees are structural:
 
 - **Local by default.** OdyTTY runs on the local machine and has no telemetry,
-  analytics, crash-reporting, update-check, or product-improvement data path.
+  analytics, crash-reporting, or product-improvement data path. The single
+  outbound request it can make on its own is the optional update check below.
+  It is off by default and makes no network access until the user enables it
+  or presses Check for updates.
 
 - **No account layer.** There is no sign-in, cloud sync, or server-side
   component.
@@ -99,6 +102,24 @@ The privacy guarantees are structural:
 
 - **Verifiable behavior.** GPL-3.0 source makes the absence of data collection
   auditable from the implementation.
+
+- **Optional update check.** With `update_checks_enabled` on (or on a manual
+  Check for updates), OdyTTY makes an unauthenticated HTTPS request to
+  api.github.com for the public latest-release record on a background thread,
+  with a 5 second limit and a 64 KiB size cap. Automatic checks run at most once
+  a day. Manual checks work with automatic checks off and have a 30-second
+  cooldown. The request carries a fixed User-Agent and an Accept header, and no
+  OdyTTY version, platform, session, or user or device identifier supplied by
+  OdyTTY; no cookies are stored.
+  GitHub sees the connection's network address and timing, and a proxy or
+  network operator on the path can see that api.github.com was contacted. The
+  response is parsed strictly and reduced to a version number; nothing else
+  from it is kept. The notice offers View release and Skip this version.
+  OdyTTY never downloads or installs an update. A first-launch notice on new
+  installs explains this once; the answer is recorded in the state directory
+  and the choice is reversible in Settings. An environment variable
+  (`ODYTTY_UPDATE_CHECKS_ENABLED`) takes precedence over the configuration
+  file, as for every setting.
 
 Connection-manager data follows the same local boundary:
 
@@ -116,7 +137,8 @@ Connection-manager data follows the same local boundary:
 This stance is durable. Any future feature that transmits data without explicit
 user action is out of scope.
 
-Network-capable actions are explicit and user-initiated. Ctrl+click on
+Network-capable actions are explicit and user-initiated. The update check
+runs only after the user enables it or presses Check for updates. Ctrl+click on
 Linux/Windows or Cmd+click on macOS sends an allowlisted hyperlink to the
 platform default opener, while connection entries delegate to system `ssh`;
 links never open automatically from terminal output.
@@ -618,7 +640,12 @@ card reflects any prior customization correctly. The overlay is dismissed with
 `Enter`, `Esc`, or `Space`. First-run state is stored as the config file's
 existence - there is no separate flag file, no telemetry, and no account
 requirement; the first-run state is therefore controlled entirely by a plain
-local file the user owns.
+local file the user owns. The update-check notice keeps its own once-only
+marker in the state directory, so it does not repeat and does not appear on an
+ordinary upgrade. A prior-use snapshot of the existing OdyTTY state, taken
+before startup creates any, decides it: an existing install, or any case where
+that state cannot be checked, sees no notice and can use Settings. Only a
+machine with no OdyTTY state at all sees the notice, once.
 
 ## Interaction Architecture
 
@@ -2404,7 +2431,8 @@ formats and install channels are defined in the
 From v0.16.1, the AppImage embeds the GitHub latest-release update channel
 and ships `odytty-x86_64.AppImage.zsync` for the always-latest alias. The
 alias and version-pinned image are byte-identical; the control file is
-checksummed and attested. OdyTTY does not initiate update checks. Update
+checksummed and attested. OdyTTY checks for updates only when the user has turned that on (see
+Privacy And Data Posture). Update
 tools use zsync for transfer integrity; the signed SHA256SUMS remains the
 release-authentication boundary. Version 0.16.0 and earlier lack update info.
 

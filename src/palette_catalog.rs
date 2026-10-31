@@ -70,6 +70,9 @@ pub const STABLE_ACTION_IDS: &[&str] = &[
     "float-panes",
     "arrange-floating-pane",
     "session-navigator",
+    "update-check",
+    "update-view-release",
+    "update-skip-version",
 ];
 
 /// Terminal-local action exposed through the command palette.
@@ -141,6 +144,13 @@ pub enum PaletteAction {
     /// Move and resize the focused floating pane from the keyboard.
     ArrangeFloatingPane,
     SessionNavigator,
+    /// Check for a newer release once, now. Works with automatic checks off.
+    CheckForUpdates,
+    /// Open the release page of the newer version held. Listed only while one
+    /// is held.
+    ViewRelease,
+    /// Skip the newer version held. Listed only while one is held.
+    SkipVersion,
 }
 
 impl PaletteAction {
@@ -201,6 +211,9 @@ impl PaletteAction {
             "float-panes" => Self::FloatPanes,
             "arrange-floating-pane" => Self::ArrangeFloatingPane,
             "session-navigator" => Self::SessionNavigator,
+            "update-check" => Self::CheckForUpdates,
+            "update-view-release" => Self::ViewRelease,
+            "update-skip-version" => Self::SkipVersion,
             _ => return None,
         })
     }
@@ -262,6 +275,9 @@ impl PaletteAction {
             Self::FloatPanes => "float-panes",
             Self::ArrangeFloatingPane => "arrange-floating-pane",
             Self::SessionNavigator => "session-navigator",
+            Self::CheckForUpdates => "update-check",
+            Self::ViewRelease => "update-view-release",
+            Self::SkipVersion => "update-skip-version",
         }
     }
 
@@ -322,6 +338,9 @@ impl PaletteAction {
             Self::FloatPanes => "Float Panes",
             Self::ArrangeFloatingPane => "Arrange Floating Pane",
             Self::SessionNavigator => "Open Session Navigator",
+            Self::CheckForUpdates => "Update: Check for updates",
+            Self::ViewRelease => "Update: View release",
+            Self::SkipVersion => "Update: Skip this version",
         }
     }
 
@@ -387,6 +406,9 @@ pub const DEFAULT_PALETTE_ACTIONS: &[PaletteAction] = &[
     PaletteAction::FloatPanes,
     PaletteAction::ArrangeFloatingPane,
     PaletteAction::SessionNavigator,
+    PaletteAction::CheckForUpdates,
+    PaletteAction::ViewRelease,
+    PaletteAction::SkipVersion,
 ];
 
 /// Bounds for composing already-read palette sources.

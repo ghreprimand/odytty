@@ -255,6 +255,10 @@ impl App {
             // pending state clears promptly even with no further input. `None`
             // (the at-rest case) leaves the min unchanged.
             self.prefix_engine.pending_deadline(),
+            // Optional update notifications: the next automatic check and the
+            // banner's expiry. `None` with checks off, so the idle wake set is
+            // unchanged. Independent of pane mode: it only spawns a worker.
+            self.update_wake_deadline(),
             // The cursor blink of the ACTIVE pane only. `self.cursor_blink`
             // Derefs to the active session - the SAME pane the maintenance
             // consumer (`self.cursor_blink.is_due`) and the frame poll advance.
@@ -547,7 +551,7 @@ impl App {
         let _ = delivered;
     }
 
-    pub(super) fn apply_user_event(&mut self, event: UserEvent) -> bool {
+    pub(in crate::native) fn apply_user_event(&mut self, event: UserEvent) -> bool {
         match event {
             UserEvent::Redraw { session } => {
                 if let Some(target) = self.sessions.get_mut(session) {
@@ -672,6 +676,10 @@ impl App {
                 }
                 false
             }
+            UserEvent::UpdateChanged => {
+                self.handle_update_changed();
+                false
+            }
             // The process host owns the single automation endpoint and consumes
             // this event before routing. A window never dispatches it directly.
             UserEvent::AutomationWake => false,
@@ -717,6 +725,10 @@ impl App {
         // Drain a finished Test Connection probe into the
         // open form. Idle when no probe is in flight.
         self.poll_connection_probe();
+        // Optional update notifications: open a waiting card, expire the
+        // banner, and ask for an automatic check when one is due. A pair of
+        // `Option` checks when checks are off (nothing is ever scheduled).
+        self.update_maintenance(now);
         // Memory-attribution sample, when the diagnostic is gated on and one is
         // due. One `Option` check otherwise. Deliberately here rather than on
         // the frame path: an idle terminal presents no frames, and idle

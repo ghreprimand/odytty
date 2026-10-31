@@ -124,6 +124,7 @@ impl App {
                 .collect(),
         );
         let context = WorkspacePaletteContext {
+            update_rows: self.update_palette_rows(),
             names: &workspaces,
             host_aliases: &host_aliases,
             bound_profile: bound_profile.as_deref(),
@@ -212,6 +213,15 @@ impl App {
             return;
         };
         match action {
+            PaletteAction::CheckForUpdates => {
+                self.apply_update_action(crate::update::view::UpdateAction::CheckNow)
+            }
+            PaletteAction::ViewRelease => {
+                self.apply_update_action(crate::update::view::UpdateAction::ViewRelease)
+            }
+            PaletteAction::SkipVersion => {
+                self.apply_update_action(crate::update::view::UpdateAction::SkipVersion)
+            }
             PaletteAction::Search => self.toggle_search(),
             PaletteAction::OpenSettings => self.toggle_settings_overlay(),
             PaletteAction::OpenThemePicker => self.open_theme_picker_overlay(),

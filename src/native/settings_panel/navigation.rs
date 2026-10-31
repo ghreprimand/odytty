@@ -26,6 +26,13 @@ impl SettingsPanel {
         if section.name == "Profiles" {
             entries.push(profile_manager_action_entry());
         }
+        if section.name == "Updates" {
+            if !self.update.compiled {
+                // Without the client the real setting has nothing to control.
+                entries.clear();
+            }
+            entries.extend(update_rows(&self.update));
+        }
         entries
     }
 

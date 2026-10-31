@@ -32,6 +32,7 @@ mod reload;
 mod resolution;
 mod runtime;
 mod serialization;
+mod update_checks;
 mod values;
 mod writeback;
 
@@ -70,5 +71,8 @@ use editing::{font_family_error_message, key_bindings_edit_value};
 use parsing::{
     format_symbol_map, parse_font_weight_variant, parse_symbol_font_path, parse_symbol_map,
 };
+#[cfg(not(test))]
+pub(crate) use update_checks::resolve_update_checks_from_disk_and_env;
+pub(crate) use update_checks::{UpdateChecksSource, resolve_vote};
 #[cfg(test)]
 mod tests;

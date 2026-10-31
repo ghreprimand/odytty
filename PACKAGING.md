@@ -188,8 +188,13 @@ symbol glyphs from the host font set. The `.deb`, `.rpm`, and AUR runtime
 dependency lists therefore name `fontconfig` and `freetype2` (or their
 distribution equivalents). On Arch, `pkgconf` comes from `base-devel` and the
 headers ship in the runtime packages, so the reference PKGBUILD needs only
-`cargo` in `makedepends`. macOS and Windows builds have no extra system
-dependencies.
+`cargo` in `makedepends`. The optional update check pulls in `ring` (through
+`rustls`), which builds a small amount of C and assembly: building from source
+needs a C compiler on every platform (`gcc` or `clang` on Linux, which
+`base-devel` already provides on Arch; the Xcode command line tools on macOS;
+the MSVC build tools on Windows). macOS and Windows builds have no other extra
+system dependencies. A build without the `update-check` feature needs no C
+compiler for this and links none of the network stack.
 
 Distribution build systems that forbid network access should vendor Rust crates
 before the build step:

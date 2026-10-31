@@ -2282,3 +2282,275 @@ fn the_about_wheel_is_bounded_by_the_about_rows() {
     panel.scroll_lines(10_000);
     assert_eq!(panel.scroll, rows - 1, "the scroll stops at the last row");
 }
+
+// ── Updates section ──────────────────────────────────────────────────────
+
+fn view(newer: Option<crate::update::version::Version>) -> UpdatePanelView {
+    UpdatePanelView {
+        compiled: true,
+        checking: false,
+        status: "Automatic checks are off".to_owned(),
+        newer,
+        step: "Update the way you installed OdyTTY. The install guide lists the steps for each method."
+            .to_owned(),
+        env_note: None,
+    }
+}
+
+fn updates_panel() -> SettingsPanel {
+    let mut panel = SettingsPanel::new(&Settings::default());
+    // Explicit, so the rows are the same whether or not the client is built in.
+    panel.set_update_view(view(None));
+    panel.open_section("Updates");
+    panel
+}
+
+fn entry_keys(panel: &SettingsPanel) -> Vec<&'static str> {
+    panel.entries.iter().map(|entry| entry.key).collect()
+}
+
+#[test]
+fn the_updates_section_holds_the_setting_then_the_actions_in_order() {
+    let mut panel = updates_panel();
+    assert_eq!(
+        entry_keys(&panel),
+        [
+            "update_checks_enabled",
+            UPDATE_CHECK_KEY,
+            UPDATE_STATUS_KEY,
+            UPDATE_STEP_KEY,
+            UPDATE_GUIDE_KEY,
+        ]
+    );
+    assert!(panel.set_update_view(view(Some(crate::update::version::Version::new(1, 2, 3)))));
+    assert_eq!(
+        entry_keys(&panel),
+        [
+            "update_checks_enabled",
+            UPDATE_CHECK_KEY,
+            UPDATE_STATUS_KEY,
+            UPDATE_VIEW_KEY,
+            UPDATE_SKIP_KEY,
+            UPDATE_STEP_KEY,
+            UPDATE_GUIDE_KEY,
+        ]
+    );
+    assert!(!panel.set_update_view(view(Some(crate::update::version::Version::new(1, 2, 3)))));
+}
+
+#[test]
+fn a_view_change_keeps_the_focused_row_by_name() {
+    let mut panel = updates_panel();
+    panel.set_update_view(view(Some(crate::update::version::Version::new(1, 2, 3))));
+    let at = panel
+        .entries
+        .iter()
+        .position(|entry| entry.key == UPDATE_GUIDE_KEY)
+        .expect("guide row");
+    panel.set_selection(at);
+    // The newer release goes away: two rows disappear above the focus.
+    panel.set_update_view(view(None));
+    assert_eq!(panel.entries[panel.selected].key, UPDATE_GUIDE_KEY);
+}
+
+#[test]
+fn the_action_rows_emit_their_actions_by_keyboard_and_pointer_paths() {
+    let mut panel = updates_panel();
+    panel.set_update_view(view(Some(crate::update::version::Version::new(1, 2, 3))));
+    for (key, action) in [
+        (UPDATE_CHECK_KEY, UpdateAction::CheckNow),
+        (UPDATE_VIEW_KEY, UpdateAction::ViewRelease),
+        (UPDATE_SKIP_KEY, UpdateAction::SkipVersion),
+        (UPDATE_GUIDE_KEY, UpdateAction::InstallGuide),
+    ] {
+        let at = panel
+            .entries
+            .iter()
+            .position(|entry| entry.key == key)
+            .expect("row");
+        panel.set_selection(at);
+        assert_eq!(
+            panel.handle_input(OverlayInput::Activate),
+            SettingsPanelOutcome::UpdateAction(action),
+            "{key}"
+        );
+    }
+    // The read-only rows do nothing.
+    for key in [UPDATE_STATUS_KEY, UPDATE_STEP_KEY] {
+        let at = panel
+            .entries
+            .iter()
+            .position(|entry| entry.key == key)
+            .expect("row");
+        panel.set_selection(at);
+        assert_eq!(
+            panel.handle_input(OverlayInput::Activate),
+            SettingsPanelOutcome::Consumed,
+            "{key}"
+        );
+    }
+}
+
+#[test]
+fn check_for_updates_is_refused_while_a_check_runs() {
+    let mut panel = updates_panel();
+    let mut checking = view(None);
+    checking.checking = true;
+    panel.set_update_view(checking);
+    let at = panel
+        .entries
+        .iter()
+        .position(|entry| entry.key == UPDATE_CHECK_KEY)
+        .expect("row");
+    panel.set_selection(at);
+    assert_eq!(
+        panel.handle_input(OverlayInput::Activate),
+        SettingsPanelOutcome::Consumed
+    );
+    assert_eq!(panel.entries[at].value, "Checking...");
+}
+
+#[test]
+fn synthetic_update_rows_never_force_a_full_value_rebuild() {
+    let mut panel = updates_panel();
+    panel.set_update_view(view(Some(crate::update::version::Version::new(1, 2, 3))));
+    assert!(
+        !panel.sync_all_entry_values_in_place(),
+        "an unknown key would trigger a full setting_info rebuild on every echo"
+    );
+}
+
+#[test]
+fn without_the_client_the_section_is_one_read_only_line() {
+    let mut panel = updates_panel();
+    let mut off = view(None);
+    off.compiled = false;
+    off.status = "Update checks are not available in this build".to_owned();
+    panel.set_update_view(off);
+    assert_eq!(entry_keys(&panel), [UPDATE_STATUS_KEY]);
+    assert_eq!(
+        panel.entries[0].value,
+        "Update checks are not available in this build"
+    );
+}
+
+#[test]
+fn rows_and_footer_read_at_forty_and_eighty_columns() {
+    for width in [40, 80] {
+        let mut panel = updates_panel();
+        panel.set_update_view(view(Some(crate::update::version::Version::new(1, 2, 3))));
+        let lines = panel.visible_lines(width, 18);
+        assert!(
+            lines
+                .iter()
+                .all(|line| line.text.chars().count() <= width + 2),
+            "{width}: a row is wider than the panel"
+        );
+        let text = lines
+            .iter()
+            .map(|line| line.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        for name in [
+            "Automatic update checks",
+            "Check for updates",
+            "Install guide",
+        ] {
+            assert!(text.contains(name), "{width}: {name} missing:\n{text}");
+        }
+        for line in &lines {
+            for name in ["Check for updates", "Install guide"] {
+                if line.text.contains(name) {
+                    assert!(
+                        name.chars().count() <= 30,
+                        "labels stay readable at 40 columns"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_footer_carries_the_live_status_the_environment_note_and_the_step() {
+    let mut panel = updates_panel();
+    let mut shown = view(None);
+    shown.status = "OdyTTY 1.2.3 is available".to_owned();
+    shown.env_note = Some(
+        "Automatic checks are on because ODYTTY_UPDATE_CHECKS_ENABLED=on is set. Unset it to turn them off."
+            .to_owned(),
+    );
+    panel.set_update_view(shown);
+    let status = panel
+        .entries
+        .iter()
+        .position(|entry| entry.key == UPDATE_STATUS_KEY)
+        .expect("status");
+    panel.set_selection(status);
+    let detail = panel.detail_for(&panel.entries[status].clone());
+    assert!(detail.contains("OdyTTY 1.2.3 is available"));
+    assert!(detail.contains("ODYTTY_UPDATE_CHECKS_ENABLED=on is set"));
+    let setting = panel
+        .entries
+        .iter()
+        .position(|entry| entry.key == "update_checks_enabled")
+        .expect("setting");
+    let detail = panel.detail_for(&panel.entries[setting].clone());
+    assert!(detail.starts_with("Automatic checks are on because"));
+    assert!(detail.contains("api.github.com"));
+}
+
+#[test]
+fn about_gains_a_check_button_after_the_links_and_the_copy_row_moves_down() {
+    assert_eq!(ABOUT_CHECK_ROW, ABOUT_LINKS.len());
+    assert_eq!(ABOUT_COPY_ROW, ABOUT_LINKS.len() + 1);
+    assert_eq!(ABOUT_ACTION_ROWS, ABOUT_LINKS.len() + 2);
+    let mut panel = SettingsPanel::new(&Settings::default());
+    panel.set_about(test_about());
+    panel.set_update_view(view(None));
+    panel.drill_into_section(SECTIONS.len());
+    panel.selected = ABOUT_CHECK_ROW;
+    assert_eq!(
+        panel.handle_input(OverlayInput::Activate),
+        SettingsPanelOutcome::UpdateAction(UpdateAction::CheckNow)
+    );
+    panel.selected = ABOUT_COPY_ROW;
+    assert!(matches!(
+        panel.handle_input(OverlayInput::Activate),
+        SettingsPanelOutcome::CopyToClipboard(_)
+    ));
+    let text = panel
+        .visible_lines(80, 40)
+        .iter()
+        .map(|line| line.text.clone())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(text.contains("Updates: Automatic checks are off"), "{text}");
+    assert!(text.contains("[ Check for updates ]"), "{text}");
+}
+
+#[test]
+fn every_synthetic_update_text_is_free_of_dashes() {
+    let all = update_rows(&view(Some(crate::update::version::Version::new(1, 2, 3))));
+    for row in all {
+        assert!(!row.description.contains('\u{2014}'), "{}", row.key);
+        assert!(!row.name.contains('\u{2014}'));
+        assert!(row.name.chars().count() <= 30, "{}", row.name);
+    }
+}
+
+#[test]
+fn about_without_update_client_has_no_invisible_keyboard_row() {
+    let mut panel = SettingsPanel::new(&Settings::default());
+    panel.set_about(test_about());
+    let mut shown = view(None);
+    shown.compiled = false;
+    panel.set_update_view(shown);
+    panel.drill_into_section(SECTIONS.len());
+    panel.handle_input(OverlayInput::End);
+    assert_eq!(panel.selected, ABOUT_LINKS.len());
+    assert!(matches!(
+        panel.handle_input(OverlayInput::Activate),
+        SettingsPanelOutcome::CopyToClipboard(_)
+    ));
+}

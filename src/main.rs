@@ -13,6 +13,12 @@ use odytty::settings::Settings;
 mod cli;
 
 fn main() -> Result<()> {
+    // The prior-use snapshot reads existence only and must run before anything
+    // below can create OdyTTY state, logging included: it decides whether this
+    // machine has ever run OdyTTY (the update-check notice appears only on one
+    // that has not). `src/update/tests/prior_use.rs` pins this position.
+    odytty::capture_prior_use();
+
     // Default logging tees WARN+ records to stderr AND a
     // size-capped rotated file at `$XDG_STATE_HOME/odytty/odytty.log`, so a
     // launcher that redirects stderr to /dev/null no longer discards the only

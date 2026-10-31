@@ -236,6 +236,7 @@ impl App {
         // of the keyboard `if self.overlay.is_open()` guard. Shift and
         // the TUI mouse mode are not consulted here.
         if self.overlay.is_open() {
+            self.sync_update_surfaces();
             // An overlay opened mid-drag owns this button event; the chrome
             // gesture it interrupted ends uncommitted, clearing its badge.
             self.cancel_chrome_drags();
@@ -260,6 +261,11 @@ impl App {
         // even once that surface has closed, before any chrome, selection, or
         // report routing. A new press clears a stale bit and routes normally.
         if self.consume_owned_release(state, button) {
+            return;
+        }
+        // The update banner's own targets (its paired release included). A
+        // press elsewhere on the bar falls through to the terminal as usual.
+        if self.handle_update_banner_button(state, button) {
             return;
         }
         // RAIL-DRAG: an in-flight workspace-rail drag owns the left button for

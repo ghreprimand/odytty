@@ -22,6 +22,9 @@ impl SettingsPanel {
             self.message = Some("Opening profile manager.".to_owned());
             return SettingsPanelOutcome::OpenProfileManager;
         }
+        if let Some(outcome) = self.update_row_outcome(entry.key) {
+            return outcome;
+        }
         // Key-specific overrides (run before kind dispatch):
         // - theme: Enter opens the theme picker (not RowEdit) in the two-level model.
         // - font_family: Enter opens the font picker (key is String kind, not Enum).

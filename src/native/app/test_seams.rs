@@ -925,6 +925,7 @@ impl App {
             colors: crate::core::DynamicColors::default(),
             cells: vec![crate::core::Cell::default(); cols * rows],
         };
+        self.sync_update_surfaces();
         crate::native::overlay::apply_overlay(&mut snap, &mut self.overlay);
         (0..rows)
             .map(|r| {

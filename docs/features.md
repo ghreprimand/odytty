@@ -62,6 +62,7 @@ For installation and a shorter overview, start with the
   - [Follow The Desktop Theme](#follow-the-desktop-theme)
   - [Change Or Disable The Background Image](#change-or-disable-the-background-image)
   - [Make The Window Transparent](#make-the-window-transparent)
+- [Update Notifications](#update-notifications)
 
 ## Configuring OdyTTY
 
@@ -2690,3 +2691,59 @@ Config writeback follows up to 40 symlinks and creates a missing final target.
 Unresolved or cyclic chains and link-read errors fail before replacing a link.
 The resolver is shared on Linux, macOS, and Windows; symlink fixtures
 exercise Unix.
+
+## Update Notifications
+
+OdyTTY can tell you when a newer release exists. It is off by default, on every
+platform and for every existing config, and it never downloads or installs an
+update.
+
+- **Turning it on.** A brand-new install asks once, after the welcome card:
+  Keep off (the initial choice, and what Esc does) or Enable checks. In a short
+  window, use the arrow keys, Page Down, or the mouse wheel to read the full
+  notice and reach the choices. A window too narrow for both choices must be
+  widened before enabling. Everyone else finds the same switch in Settings,
+  Updates, **Automatic update checks**,
+  or sets `update_checks_enabled = on` in `odytty.conf`. The environment
+  variable `ODYTTY_UPDATE_CHECKS_ENABLED` overrides the config file, on or off;
+  Settings says so when it is in charge. An existing install is never asked,
+  and neither is a machine where OdyTTY cannot tell whether it has run before.
+- **What a check does.** An automatic check runs at most once a day on a
+  background thread. OdyTTY makes one HTTPS request to api.github.com for the
+  public latest-release record, with a 5 second limit and a 64 KiB size cap, and reads only the
+  version number from it. The request carries a fixed name (`OdyTTY-update-check`)
+  and no OdyTTY version, system, session, or user or device identifier supplied
+  by OdyTTY; no cookies are stored. GitHub sees the network address and the
+  time; a proxy or network operator on the path can see the host. Proxies are read from
+  `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` and `NO_PROXY` only. A failure is
+  quiet and backs off (a day, then two, four, and seven days).
+- **Check for updates.** Settings, Updates, **Check for updates** (also in
+  About and the command palette as `Update: Check for updates`) makes one
+  explicit request, works with automatic checks off, and never changes that
+  setting. Manual checks have a 30-second cooldown. Its result is shown in plain
+  words, including why nothing was checked.
+- **The notice.** A newer stable release shows a one-row banner over the top
+  row for 30 seconds with **View release**, **Skip this version** and
+  **Dismiss**. Everything the banner offers is also in Settings, Updates (rows
+  **View release** and **Skip this version**, while the result remains current),
+  and in the command palette. An automatic result appears at most once per version,
+  never for a skipped version, and never while checks are off. A manual result
+  is shown even when automatic checks are off, until a later revocation or skip.
+  If a skip cannot be saved, the result stays available and a notice says to
+  try again.
+- **How to update.** The Update step row names the update command when OdyTTY
+  can tell how this copy was installed (AppImage, Scoop, Homebrew cask or
+  formula) and otherwise points to the [install guide](install.md#update-notifications).
+  Package sources can lag a release by a short time.
+- **Turning it off.** Switching the setting off stops new requests at once,
+  discards a result that was still arriving, and removes the banner. The
+  stored result is then cleared in the background, so turning checks back on or
+  restarting does not bring an old result back; the next check finds it afresh.
+  The attempt and failure schedule is kept, so turning the setting off and on
+  is not a way around the check interval.
+- **State.** A small file in the state directory (`update-state`, owner-private
+  on Unix) holds the once-only notice marker, the skipped and announced
+  versions, the schedule, and the last result. It never holds the setting.
+
+See [Privacy And Data Posture](../SPEC.md#privacy-and-data-posture) and the
+[threat model](threat-model.md#b26---optional-update-check).

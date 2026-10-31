@@ -123,6 +123,14 @@ impl PaletteOverlay {
         self.recent_dirs.observe_osc7_cwd(cwd);
         let directories = self.recent_dirs.candidates();
         let mut entries = compose_default_palette_entries(history, directories);
+        entries.retain(|entry| match entry.selection() {
+            crate::palette::PaletteSelection::Action { id } => match id.as_str() {
+                "update-check" => workspaces.update_rows.check,
+                "update-view-release" | "update-skip-version" => workspaces.update_rows.release,
+                _ => true,
+            },
+            crate::palette::PaletteSelection::TypeText { .. } => true,
+        });
         entries.extend(workspace_palette_entries(workspaces));
         entries.extend(profile_palette_entries(workspaces));
         entries.extend(merge_palette_entries(workspaces));
@@ -131,6 +139,15 @@ impl PaletteOverlay {
         entries.extend(quick_terminal_palette_entries(workspaces));
         self.model = PaletteModel::with_options(entries, palette_options());
         self.reset_scroll();
+    }
+
+    #[cfg(test)]
+    pub(super) fn entry_labels_for_test(&self) -> Vec<String> {
+        self.model
+            .entries()
+            .iter()
+            .map(|entry| entry.label().to_owned())
+            .collect()
     }
 
     pub(super) fn handle_input(&mut self, input: OverlayInput) -> PaletteOverlayOutcome {
@@ -428,11 +445,22 @@ pub(super) const MOVE_PANE_NEW_WINDOW_ID: &str = "move-pane-new-window";
 /// Stable id for "Move Pane to Window...", which opens the window picker.
 pub(super) const MOVE_PANE_TO_WINDOW_ID: &str = "move-pane-to-window";
 
+/// Which update entries the palette offers. "Check for updates" is always
+/// listed when the client is compiled in; "View release" and "Skip this
+/// version" only while a newer release is held, so no row is ever a dead end.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct UpdatePaletteRows {
+    pub(super) check: bool,
+    pub(super) release: bool,
+}
+
 /// The workspace-facing context the command palette needs to build its rows:
 /// the workspace names (switch rows), the known-host aliases (bind
 /// rows), and which host - if any - the active workspace is currently bound to
 /// (drives the unbind + new-local-tab escape rows and the "(bound)" marker).
 pub(super) struct WorkspacePaletteContext<'a> {
+    /// Which update entries to offer (see [`UpdatePaletteRows`]).
+    pub(super) update_rows: UpdatePaletteRows,
     pub(super) names: &'a [String],
     pub(super) host_aliases: &'a [String],
     pub(super) bound_profile: Option<&'a str>,
@@ -483,6 +511,7 @@ impl<'a> WorkspacePaletteContext<'a> {
     #[cfg(test)]
     pub(super) fn names_only(names: &'a [String]) -> Self {
         Self {
+            update_rows: UpdatePaletteRows::default(),
             names,
             host_aliases: &[],
             bound_profile: None,
@@ -793,6 +822,7 @@ mod tests {
     fn workspace_palette_entries_expose_host_binding() {
         let hosts = vec!["web".to_owned(), "db".to_owned()];
         let unbound = WorkspacePaletteContext {
+            update_rows: UpdatePaletteRows::default(),
             names: &["Workspace 1".to_owned()],
             host_aliases: &hosts,
             bound_profile: None,
@@ -823,6 +853,7 @@ mod tests {
         );
 
         let bound = WorkspacePaletteContext {
+            update_rows: UpdatePaletteRows::default(),
             names: &["Workspace 1".to_owned()],
             host_aliases: &hosts,
             bound_profile: Some("web"),
@@ -851,6 +882,7 @@ mod tests {
     #[test]
     fn workspace_palette_entries_expose_both_layout_saves() {
         let ctx = WorkspacePaletteContext {
+            update_rows: UpdatePaletteRows::default(),
             names: &["Workspace 1".to_owned()],
             host_aliases: &[],
             bound_profile: None,
@@ -891,6 +923,7 @@ mod tests {
     fn merge_rows_appear_only_when_a_sibling_window_exists() {
         fn merge_ids(available: bool) -> Vec<String> {
             let ctx = WorkspacePaletteContext {
+                update_rows: UpdatePaletteRows::default(),
                 names: &["Workspace 1".to_owned()],
                 host_aliases: &[],
                 bound_profile: None,
@@ -928,6 +961,7 @@ mod tests {
         fn quick_ids(enabled: bool) -> Vec<String> {
             let names = ["Workspace 1".to_owned()];
             let ctx = WorkspacePaletteContext {
+                update_rows: UpdatePaletteRows::default(),
                 names: &names,
                 host_aliases: &[],
                 bound_profile: None,

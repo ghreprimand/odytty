@@ -1885,7 +1885,7 @@ fn every_back_titled_mode_has_a_live_title_arrow() {
     // than shipping a dead arrow (as Connections, then About, once did). The
     // exhaustive match below stops compiling when a variant is added, until
     // the list covers it.
-    const ALL_MODES: [OverlayMode; 27] = [
+    const ALL_MODES: [OverlayMode; 28] = [
         OverlayMode::Settings,
         OverlayMode::ThemePicker,
         OverlayMode::ThemeBuilder,
@@ -1913,6 +1913,7 @@ fn every_back_titled_mode_has_a_live_title_arrow() {
         OverlayMode::ConfirmRemoveHost,
         OverlayMode::ConfirmOverwriteLayout,
         OverlayMode::ConfirmOpenLayout,
+        OverlayMode::UpdateConsent,
     ];
     fn position(mode: OverlayMode) -> usize {
         match mode {
@@ -1943,6 +1944,7 @@ fn every_back_titled_mode_has_a_live_title_arrow() {
             OverlayMode::ConfirmRemoveHost => 24,
             OverlayMode::ConfirmOverwriteLayout => 25,
             OverlayMode::ConfirmOpenLayout => 26,
+            OverlayMode::UpdateConsent => 27,
         }
     }
     for (index, mode) in ALL_MODES.into_iter().enumerate() {

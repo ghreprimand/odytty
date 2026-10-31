@@ -16,8 +16,10 @@
 use super::SettingsLevel;
 use super::path_picker::PathPickerOutcome;
 use super::sections::SECTIONS;
+#[cfg(test)]
+use super::setting_detail;
 use super::{RowEdit, SettingKind, SettingsPanel, SettingsPanelLine, SettingsPanelOutcome};
-use super::{SettingInfo, ellipsize, setting_detail, settings_detail_footer_reserve, wrap_words};
+use super::{SettingInfo, ellipsize, settings_detail_footer_reserve, wrap_words};
 use crate::native::overlay::PointerButton;
 
 const STEPPER_BUTTON_W: usize = 3;
@@ -70,6 +72,8 @@ pub(in crate::native) enum RowZone {
     /// The About-view "Copy diagnostics" action row (ABOUT). A click copies the
     /// diagnostics block to the clipboard.
     AboutCopy,
+    /// The About-view "Check for updates" action row. A click makes one check.
+    AboutCheck,
     /// A line in the fixed help footer (divider, wrapped help,
     /// status message, or blank padding). Inert - carries no `entry_index`, so a
     /// click never changes the selection or a value.
@@ -266,7 +270,17 @@ impl SettingsPanel {
             )),
         }
 
-        // Separator + actionable rows: project links, then Copy diagnostics.
+        // The one-line update status, so About tells the same story as Settings.
+        rows.push((
+            SettingsPanelLine {
+                text: format!("  Updates: {}", self.update.status),
+                focused: false,
+                bold: false,
+            },
+            inert,
+        ));
+        // Separator + actionable rows: project links, Check for updates, then
+        // Copy diagnostics.
         rows.push((
             SettingsPanelLine {
                 text: String::new(),
@@ -290,7 +304,27 @@ impl SettingsPanel {
                 },
             ));
         }
-        let copy_focused = self.selected == super::ABOUT_COPY_ROW;
+        if self.update.compiled {
+            let check_focused = self.selected == super::ABOUT_CHECK_ROW;
+            let check_marker = if check_focused { ">" } else { " " };
+            let label = if self.update.checking {
+                "Checking..."
+            } else {
+                "Check for updates"
+            };
+            rows.push((
+                SettingsPanelLine {
+                    text: format!("{check_marker} [ {label} ]"),
+                    focused: check_focused,
+                    bold: check_focused,
+                },
+                RowHit {
+                    entry_index: None,
+                    zone: RowZone::AboutCheck,
+                },
+            ));
+        }
+        let copy_focused = self.selected == self.about_copy_row();
         let copy_marker = if copy_focused { ">" } else { " " };
         rows.push((
             SettingsPanelLine {
@@ -566,7 +600,7 @@ impl SettingsPanel {
             if let Some(note) = &override_note {
                 help.extend(wrap_words(note.explanation, wrap_width));
             }
-            for wrapped in wrap_words(&setting_detail(entry), wrap_width) {
+            for wrapped in wrap_words(&self.detail_for(entry), wrap_width) {
                 help.push(wrapped);
             }
             help.truncate(text_capacity);
@@ -724,8 +758,12 @@ impl SettingsPanel {
                 }
                 return SettingsPanelOutcome::OpenUrl(url.to_owned());
             }
+            RowZone::AboutCheck => {
+                self.selected = super::ABOUT_CHECK_ROW;
+                return self.check_now_outcome();
+            }
             RowZone::AboutCopy => {
-                self.selected = super::ABOUT_COPY_ROW;
+                self.selected = self.about_copy_row();
                 let text = self
                     .about
                     .as_ref()
@@ -751,7 +789,9 @@ impl SettingsPanel {
             RowZone::SectionRow => SettingsPanelOutcome::Consumed, // handled above
             // About zones carry `entry_index: None` and are handled before the
             // entry guard above; unreachable here but kept for exhaustiveness.
-            RowZone::AboutLink { .. } | RowZone::AboutCopy => SettingsPanelOutcome::Consumed,
+            RowZone::AboutLink { .. } | RowZone::AboutCopy | RowZone::AboutCheck => {
+                SettingsPanelOutcome::Consumed
+            }
             RowZone::GroupHeader | RowZone::Message | RowZone::Footer => {
                 SettingsPanelOutcome::Consumed
             }
@@ -883,6 +923,9 @@ impl SettingsPanel {
         if entry.key == super::PROFILE_MANAGER_ACTION_KEY {
             self.message = Some("Opening profile manager.".to_owned());
             return SettingsPanelOutcome::OpenProfileManager;
+        }
+        if let Some(outcome) = self.update_row_outcome(entry.key) {
+            return outcome;
         }
         match entry.kind {
             // Key-specific overrides run before kind dispatch (theme is Enum,

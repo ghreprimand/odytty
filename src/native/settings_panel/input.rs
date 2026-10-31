@@ -45,10 +45,10 @@ impl SettingsPanel {
                 self.selected = self.selected.saturating_sub(1);
             }
             OverlayInput::Down => {
-                self.selected = (self.selected + 1).min(ABOUT_ACTION_ROWS - 1);
+                self.selected = (self.selected + 1).min(self.about_copy_row());
             }
             OverlayInput::Home => self.selected = 0,
-            OverlayInput::End => self.selected = ABOUT_ACTION_ROWS - 1,
+            OverlayInput::End => self.selected = self.about_copy_row(),
             OverlayInput::Activate | OverlayInput::Char(' ') => {
                 return self.activate_about_row();
             }
@@ -59,6 +59,10 @@ impl SettingsPanel {
             _ => {}
         }
         SettingsPanelOutcome::Consumed
+    }
+
+    pub(super) fn about_copy_row(&self) -> usize {
+        ABOUT_LINKS.len() + usize::from(self.update.compiled)
     }
 
     /// Publish the backend result; requesting a copy does not imply success.
@@ -75,7 +79,10 @@ impl SettingsPanel {
 
     /// Act on the focused About row: open a project link, or copy diagnostics.
     pub(super) fn activate_about_row(&mut self) -> SettingsPanelOutcome {
-        if self.selected == ABOUT_COPY_ROW {
+        if self.selected == ABOUT_CHECK_ROW && self.update.compiled {
+            return self.check_now_outcome();
+        }
+        if self.selected == self.about_copy_row() {
             let text = self
                 .about
                 .as_ref()

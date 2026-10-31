@@ -6,6 +6,7 @@ use crate::settings::{
 
 use super::about::{ABOUT_LINKS, AboutInfo};
 use super::overlay::OverlayInput;
+use crate::update::view::{PanelView as UpdatePanelView, UpdateAction};
 
 mod coordination;
 mod editing;
@@ -21,11 +22,16 @@ use rendering::{edit_options, matches_query, setting_detail, settings_detail_foo
 pub(in crate::native) use rendering::{ellipsize, wrap_words};
 use sections::SECTIONS;
 
-/// Count of actionable rows in the About view: one per project link plus the
-/// Copy-diagnostics row. `selected` indexes these while at `SettingsLevel::About`.
-const ABOUT_ACTION_ROWS: usize = ABOUT_LINKS.len() + 1;
+/// Count of actionable rows in the About view: one per project link, the
+/// Check-for-updates row, and the Copy-diagnostics row. `selected` indexes
+/// these while at `SettingsLevel::About`.
+#[cfg(test)]
+const ABOUT_ACTION_ROWS: usize = ABOUT_LINKS.len() + 2;
+/// The index of the Check-for-updates action row (after the project links).
+const ABOUT_CHECK_ROW: usize = ABOUT_LINKS.len();
 /// The index of the Copy-diagnostics action row (last actionable row).
-const ABOUT_COPY_ROW: usize = ABOUT_LINKS.len();
+#[cfg(test)]
+const ABOUT_COPY_ROW: usize = ABOUT_LINKS.len() + 1;
 
 /// Synthetic entry key for the "Open Theme Builder" action row injected at the
 /// end of the Themes section's Level-2 list (v0.3.1 discoverability). It is not
@@ -34,6 +40,98 @@ const ABOUT_COPY_ROW: usize = ABOUT_LINKS.len();
 /// must not collide with any real setting key.
 const THEME_BUILDER_ACTION_KEY: &str = "__action_open_theme_builder";
 const PROFILE_MANAGER_ACTION_KEY: &str = "__action_open_profile_manager";
+
+/// Synthetic rows of the Updates section. Like the action rows above they are
+/// not real settings: they carry no stored value and are excluded from the
+/// live value-sync. Their text comes from the [`UpdatePanelView`] the
+/// application last pushed.
+const UPDATE_CHECK_KEY: &str = "__action_update_check";
+const UPDATE_STATUS_KEY: &str = "__info_update_status";
+const UPDATE_VIEW_KEY: &str = "__action_update_view";
+const UPDATE_SKIP_KEY: &str = "__action_update_skip";
+const UPDATE_STEP_KEY: &str = "__info_update_step";
+const UPDATE_GUIDE_KEY: &str = "__action_update_guide";
+
+fn update_row(
+    key: &'static str,
+    name: &'static str,
+    value: String,
+    description: &'static str,
+) -> SettingInfo {
+    SettingInfo {
+        group: "Updates",
+        key,
+        env: "",
+        name,
+        value,
+        description,
+        kind: SettingKind::String,
+        range: None,
+        numeric: None,
+        options: &[],
+        reloadable: true,
+    }
+}
+
+/// The Updates section's rows after the real setting row, in order: the check
+/// action, the status line, View release and Skip this version (only while a
+/// newer release is held), the update step, and the install guide.
+fn update_rows(view: &UpdatePanelView) -> Vec<SettingInfo> {
+    const ARROW: &str = "\u{2192}";
+    let mut rows = Vec::new();
+    if !view.compiled {
+        rows.push(update_row(
+            UPDATE_STATUS_KEY,
+            "Status",
+            view.status.clone(),
+            "This build does not include the update client, so OdyTTY makes no update requests.",
+        ));
+        return rows;
+    }
+    rows.push(update_row(
+        UPDATE_CHECK_KEY,
+        "Check for updates",
+        if view.checking { "Checking...".to_owned() } else { ARROW.to_owned() },
+        "Ask api.github.com for the latest release once, now. This works with automatic checks off and does not change that setting. No update is downloaded or installed.",
+    ));
+    rows.push(update_row(
+        UPDATE_STATUS_KEY,
+        "Status",
+        view.status.clone(),
+        "The result of the most recent check.",
+    ));
+    if view.newer.is_some() {
+        rows.push(update_row(
+            UPDATE_VIEW_KEY,
+            "View release",
+            ARROW.to_owned(),
+            "Open the release page in your browser.",
+        ));
+        rows.push(update_row(
+            UPDATE_SKIP_KEY,
+            "Skip this version",
+            ARROW.to_owned(),
+            "Stop announcing this version. A later check for a newer version is unaffected, and Check for updates shows it again.",
+        ));
+    }
+    rows.push(update_row(
+        UPDATE_STEP_KEY,
+        "Update step",
+        view.step.clone(),
+        "How to update the way this copy was installed. OdyTTY never downloads or installs an update.",
+    ));
+    rows.push(update_row(
+        UPDATE_GUIDE_KEY,
+        "Install guide",
+        ARROW.to_owned(),
+        "Open the install guide, which lists the update steps for each install method.",
+    ));
+    rows
+}
+
+fn is_synthetic_key(key: &str) -> bool {
+    key.starts_with("__")
+}
 
 /// Build the synthetic "Open Theme Builder" action entry. Rendered as an action
 /// row (a `→` affordance in the value column) rather than an editable setting;
@@ -102,6 +200,8 @@ pub(super) struct SettingsPanel {
     entries: Vec<SettingInfo>,
     /// Two-level navigation state.
     level: SettingsLevel,
+    /// What the Updates section shows; pushed by the application.
+    update: UpdatePanelView,
     /// Read-only About data, populated when the overlay opens (ABOUT). `None`
     /// until set; the About row still renders, showing a not-initialized note.
     about: Option<AboutInfo>,
@@ -185,6 +285,8 @@ pub(super) enum SettingsPanelOutcome {
     /// section's action row.
     OpenProfileManager,
     OpenKeyBindings,
+    /// An Updates row was activated (Settings or About).
+    UpdateAction(UpdateAction),
     /// Open the font-family picker. Emitted from the Fonts section's
     /// `font_family` row.
     OpenFontPicker,

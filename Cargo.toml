@@ -17,8 +17,13 @@ repository = "https://github.com/ghreprimand/odytty"
 [features]
 # Default builds include the bundled symbols-only Nerd Font face so PUA prompt
 # icons render out of the box without host Nerd Font installation.
-default = ["bundled-symbols-font"]
+default = ["bundled-symbols-font", "update-check"]
 bundled-symbols-font = []
+# Optional, consent-based release-metadata check (`src/update`). The feature
+# only compiles the client; nothing here contacts the network unless the user
+# has turned checks on or presses Check for updates. The fuzz crate builds with
+# default features off, so its lock and build stay free of the TLS stack.
+update-check = ["dep:ureq", "dep:serde", "dep:serde_json"]
 
 # Lint policy lives in the manifest so it is reproducible from a bare
 # `cargo clippy`, not only from the CI flag. This mirrors the existing CI gate
@@ -77,6 +82,11 @@ rfd = { version = "=0.17.2", default-features = false, features = ["xdg-portal"]
 # marker refusal sees exactly the declarations `usvg` would apply; a test keeps
 # the lockfile at one `simplecss` version.
 simplecss = "=0.2.2"
+# Typed deserialization of the release-metadata response (`src/update`), not a
+# hand-written parser. `derive` is the only reason `serde` is declared.
+serde = { version = "1.0.228", features = ["derive"], optional = true }
+# Strict JSON for the same response. Default features are off; `std` only.
+serde_json = { version = "1.0", default-features = false, features = ["std"], optional = true }
 # Direct use of the already-transitive Fontations stack evaluates guarded COLR
 # v1 Paint graphs. `swash` remains the shaping and bitmap/COLR v0 rasterizer.
 skrifa = "0.42.1"
@@ -92,6 +102,13 @@ tracing-subscriber = "0.3.23"
 # tables through `BidiDataSource`.
 unicode-bidi = { version = "0.3.18", default-features = false }
 unicode-width = "0.2.2"
+# Blocking HTTPS client for the update check (`src/update/ureq_client.rs`, the
+# only file that names it). MIT OR Apache-2.0, forbid(unsafe_code). Exact
+# equals pin: the start gate uses `Agent::with_parts`, `Resolver` and
+# `Connector`, which live in ureq's `unversioned` module and carry no stability
+# promise, so a caret requirement could move them. `rustls` is the only
+# feature: no gzip, cookies, json, charset, socks, or native-tls.
+ureq = { version = "=3.5.0", default-features = false, features = ["rustls"], optional = true }
 wgpu = "29.0.3"
 # Winit defaults are disabled so the Wayland client-side title bar renders
 # through the crossfont backend (FreeType and Fontconfig) instead of the
