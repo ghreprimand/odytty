@@ -129,6 +129,7 @@ mod graphics_anim;
 mod gutter_ui;
 mod hints_ui;
 mod hover;
+mod safe_file_open;
 // The image paste-through upload worker spawns a real `ssh`; under `cfg(test)`
 // the confirm flow records the intended upload instead (see `commit_image_paste`),
 // so the worker module is not compiled for tests.

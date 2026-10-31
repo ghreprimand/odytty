@@ -2377,6 +2377,14 @@ Ctrl+click on Linux/Windows or Cmd+click on macOS opens a detected path: text
 files open in the configured editor with `line:col` positioning, while png, jpg,
 jpeg, and webp files open in an in-app lightbox.
 
+On macOS, a terminal-originated local file sent to the system default opener
+requires a fresh confirmation. The dialog shows the decoded effective path with
+spaces and non-ASCII or control characters escaped. Scroll to view the whole
+destination, then select Open; Enter and Escape cancel. Relative file URLs
+need a verified local, idle shell cwd. Explicit editor or Open With selections
+and the in-app image viewer keep their existing behavior. A window smaller
+than 40 columns by 13 rows cannot confirm an open.
+
 Dismiss the lightbox with `Esc` or a click outside. A click hint and the path
 menu expose Open, **Open With…**, Copy Path, Copy File, and Reveal in File
 Manager. Linux Open With keeps higher-priority added and cached MIME

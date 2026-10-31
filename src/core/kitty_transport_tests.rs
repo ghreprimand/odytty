@@ -1208,3 +1208,158 @@ fn tmpdir_root_is_admitted_and_understated_metadata_size_still_caps_the_read() {
         "the child never reached its assertions, so this test proved nothing; stdout was:\n{stdout}"
     );
 }
+
+#[test]
+fn oversized_named_file_range_is_not_treated_as_a_full_file_read() {
+    let path = write_test_rgba_file("oversized-range");
+    let mut t = named_transport_terminal();
+    let request = kitty_file_apc(
+        path.to_str().unwrap(),
+        32,
+        "i=44,O=18446744073709551615,S=18446744073709551615",
+    );
+    t.advance(&request);
+    assert!(
+        t.visible_graphics(0).is_empty(),
+        "unsupported range must not display the full file"
+    );
+    assert!(
+        !t.take_host_output().is_empty(),
+        "range refusal is reported"
+    );
+    assert!(path.exists());
+}
+
+// ---------------------------------------------------------------------------
+// O= / S=: only whole-object reads are honoured
+// ---------------------------------------------------------------------------
+
+const RANGE_REFUSED: &[u8] = b"\x1b_Gi=45;EINVAL:unsupported-range\x1b\\";
+
+#[test]
+fn file_range_keys_naming_the_whole_file_are_accepted() {
+    let path = write_test_rgba_file("whole-range");
+    for extra in ["i=45,S=16", "i=45,O=0,S=16", "i=45,S=0", "i=45,O=0"] {
+        let mut t = named_transport_terminal();
+        t.advance(&kitty_file_apc(path.to_str().unwrap(), 32, extra));
+        assert_eq!(t.take_host_output(), b"\x1b_Gi=45;OK\x1b\\", "{extra}");
+        assert_eq!(t.visible_graphics(0).len(), 1, "{extra}");
+    }
+}
+
+#[test]
+fn file_range_keys_naming_part_of_the_file_are_refused() {
+    let path = write_test_rgba_file("partial-range");
+    for extra in [
+        "i=45,O=1",
+        "i=45,O=4,S=12",
+        "i=45,S=15",
+        "i=45,S=17",
+        "i=45,O=x",
+        "i=45,S=-1",
+        "i=45,S=18446744073709551616",
+    ] {
+        let mut t = named_transport_terminal();
+        t.advance(&kitty_file_apc(path.to_str().unwrap(), 32, extra));
+        assert_eq!(t.take_host_output(), RANGE_REFUSED, "{extra}");
+        assert!(t.visible_graphics(0).is_empty(), "{extra}");
+        assert!(t.graphics().store().is_empty(), "{extra}");
+    }
+    assert!(path.exists());
+}
+
+#[test]
+fn range_refusal_covers_query_and_transmit_only_commands() {
+    let path = write_test_rgba_file("query-range");
+    let encoded = simple_base64(path.to_str().unwrap().as_bytes());
+    let mut t = named_transport_terminal();
+    t.advance(format!("\x1b_Ga=q,t=f,f=32,s=2,v=2,i=45,S=8;{encoded}\x1b\\").as_bytes());
+    assert_eq!(t.take_host_output(), RANGE_REFUSED);
+    t.advance(format!("\x1b_Ga=t,t=f,f=32,s=2,v=2,i=45,O=8;{encoded}\x1b\\").as_bytes());
+    assert_eq!(t.take_host_output(), RANGE_REFUSED);
+    assert!(t.graphics().store().is_empty());
+    // An animation frame read from a named file follows the same rule.
+    let pixels = simple_base64(&[0x10_u8; 16]);
+    t.advance(format!("\x1b_Ga=t,f=32,s=2,v=2,i=46,q=1;{pixels}\x1b\\").as_bytes());
+    t.advance(format!("\x1b_Ga=f,t=f,f=32,s=2,v=2,i=46,S=4;{encoded}\x1b\\").as_bytes());
+    assert_eq!(
+        t.take_host_output(),
+        b"\x1b_Gi=46;EINVAL:unsupported-range\x1b\\"
+    );
+    t.advance(format!("\x1b_Ga=f,t=f,f=32,s=2,v=2,i=46,S=16;{encoded}\x1b\\").as_bytes());
+    assert_eq!(t.take_host_output(), b"\x1b_Gi=46,r=2;OK\x1b\\");
+}
+
+#[test]
+fn direct_transmission_still_ignores_range_keys() {
+    let mut t = Terminal::new(80, 24);
+    let payload = simple_base64(&[0xFF_u8; 16]);
+    t.advance(format!("\x1b_Ga=T,f=32,s=2,v=2,i=45,O=x,S=3;{payload}\x1b\\").as_bytes());
+    assert_eq!(t.take_host_output(), b"\x1b_Gi=45;OK\x1b\\");
+    assert_eq!(t.visible_graphics(0).len(), 1);
+}
+
+#[test]
+fn temp_range_refusal_still_deletes_the_read_file() {
+    for (extra, ok) in [("S=16", true), ("O=2", false), ("S=4", false)] {
+        let path = write_test_rgba_file("tty-graphics-protocol-odytty-range.dat");
+        let encoded = simple_base64(path.to_str().unwrap().as_bytes());
+        let mut t = named_transport_terminal();
+        t.advance(format!("\x1b_Ga=T,t=t,f=32,s=2,v=2,i=45,{extra};{encoded}\x1b\\").as_bytes());
+        let reply = t.take_host_output();
+        if ok {
+            assert_eq!(reply, b"\x1b_Gi=45;OK\x1b\\", "{extra}");
+            assert_eq!(t.visible_graphics(0).len(), 1, "{extra}");
+        } else {
+            assert_eq!(reply, RANGE_REFUSED, "{extra}");
+            assert!(t.visible_graphics(0).is_empty(), "{extra}");
+        }
+        assert!(!path.exists(), "the admitted temp file is deleted: {extra}");
+    }
+}
+
+#[test]
+fn shm_range_keys_must_name_the_whole_read() {
+    // The exact raw pixel length is the whole read.
+    let shm = OwnedShmFixture::create(&[0xFF_u8; 16]);
+    let encoded = simple_base64(shm.name().as_bytes());
+    let mut t = named_transport_terminal();
+    t.advance(format!("\x1b_Ga=T,t=s,f=32,s=2,v=2,i=45,S=16;{encoded}\x1b\\").as_bytes());
+    assert_eq!(t.take_host_output(), b"\x1b_Gi=45;OK\x1b\\");
+    assert_eq!(t.visible_graphics(0).len(), 1);
+    // A smaller size, or a nonzero offset, is refused before the read and
+    // the name is kept.
+    for extra in ["S=8", "O=4"] {
+        let shm = OwnedShmFixture::create(&[0xFF_u8; 16]);
+        let encoded = simple_base64(shm.name().as_bytes());
+        let mut t = named_transport_terminal();
+        t.advance(format!("\x1b_Ga=T,t=s,f=32,s=2,v=2,i=45,{extra};{encoded}\x1b\\").as_bytes());
+        assert_eq!(t.take_host_output(), RANGE_REFUSED, "{extra}");
+        assert!(t.visible_graphics(0).is_empty(), "{extra}");
+        let c_name = CString::new(shm.name()).unwrap();
+        let fd = unsafe { libc::shm_open(c_name.as_ptr(), libc::O_RDONLY, 0) };
+        assert!(fd >= 0, "a refused range keeps the name: {extra}");
+        unsafe { libc::close(fd) };
+    }
+}
+
+#[test]
+fn shm_declared_size_names_the_object_or_the_exact_read() {
+    use super::kitty_transport::shm_declared_size_matches as matches;
+    assert!(matches(16, 16, 16, 4096));
+    assert!(matches(22, 16_384, 22, 16_384), "exact raw read length");
+    assert!(!matches(21, 16_384, 22, 16_384));
+    assert!(!matches(17, 16, 16, 4096), "larger than the object");
+    assert!(!matches(u64::MAX, 16, 16, 4096));
+    // A PNG or compressed payload reads the whole object; on macOS that size
+    // is the payload rounded up to a page, so the payload length names it.
+    assert_eq!(
+        matches(100, 16_384, 16_384, 16_384),
+        cfg!(target_os = "macos")
+    );
+    assert!(
+        !matches(100, 32_768, 32_768, 16_384),
+        "more than one page short"
+    );
+    assert!(!matches(100, 16_384, 16_384, 0));
+}

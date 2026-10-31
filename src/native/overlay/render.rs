@@ -64,6 +64,7 @@ impl OverlayUi {
             // No title bar - early-dispatched to `apply_context_menu`.
             OverlayMode::ContextMenu => String::new(),
             OverlayMode::ConfirmClose => "Close?".to_owned(),
+            OverlayMode::ConfirmFileOpen => "Confirm local file".to_owned(),
             OverlayMode::RiskyPaste if self.risky_paste.broadcast.is_some() => {
                 "Confirm broadcast paste".to_owned()
             }
@@ -110,6 +111,7 @@ impl OverlayUi {
             | OverlayMode::ContextMenu
             | OverlayMode::ImageView
             | OverlayMode::RiskyPaste
+            | OverlayMode::ConfirmFileOpen
             | OverlayMode::ConfirmClose
             | OverlayMode::AttachChoice
             | OverlayMode::ConfirmKillSession
@@ -181,6 +183,7 @@ impl OverlayUi {
         use std::hash::{Hash, Hasher};
         let payload = match self.mode {
             OverlayMode::RiskyPaste => format!("{:?}", self.risky_paste),
+            OverlayMode::ConfirmFileOpen => format!("{:?}", self.file_open),
             OverlayMode::ImageView => format!("{:?}", self.image_view_caption),
             OverlayMode::AttachChoice => format!("{:?}", self.attach_choice_session_id),
             OverlayMode::ConfirmKillSession => format!("{:?}", self.confirm_kill_session_id),
@@ -582,6 +585,7 @@ impl OverlayUi {
                     bold: false,
                 },
             ],
+            OverlayMode::ConfirmFileOpen => self.file_open_lines(body_width, body_height),
             OverlayMode::RiskyPaste => {
                 let (mut chunks, overflow) =
                     chunk_by_columns(&self.risky_paste.escaped_preview, body_width.max(1), 3);

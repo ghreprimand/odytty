@@ -86,6 +86,19 @@ decoded limit, including the 4,096-byte path and shared-memory name limit.
 The same decoder validates iTerm2 image payloads and OSC 52 clipboard text.
 These rules apply on Linux Wayland, Linux X11, macOS, and Windows.
 
+Named transports (`t=f`, `t=t`, `t=s`) honour only whole-object reads. An `O=`
+offset must be absent or `0`, and an `S=` size must be absent, `0`, or the
+object's exact size. For `t=s` the size may also be the exact length an
+uncompressed raw payload is read at, and on macOS the payload length whose
+page round-up is the segment size. Any other offset or size, or a value that
+does not parse, is refused with `EINVAL:unsupported-range` and no image, rather
+than displaying the whole object as if the range had been read. A refused
+`t=f` file is untouched, an admitted `t=t` temp file is still deleted after its
+read exactly as an accepted one is, and a refused `t=s` segment is not read and
+keeps its name. Direct (`t=d`) transmissions ignore both keys, as before. On
+Windows `t=f` and `t=t` follow the same rule and `t=s` stays unsupported
+whatever keys it carries.
+
 ### Chunked transfer
 
 Large payloads can be split across multiple APC commands using `m=1` (more
@@ -352,8 +365,9 @@ changes the transport table above - in particular the shared-memory transport
 payload it would have carried is compressed.
 
 ### What is not yet supported
-- **`S=` and `O=` file size/offset keys**, which read part of a file or
-  shared-memory segment rather than all of it.
+- **Partial reads with `S=` and `O=`.** Reading part of a file or
+  shared-memory segment is not implemented; a range that is not the whole
+  object is refused (see [Transports](#transports)).
 - **Relative placements (`P=`, `Q=`, `H=`, `V=`).** The parent keys are not
   honored: the image is placed at the cursor like any other placement, and the
   cursor does not move, as the protocol requires for a relative placement.

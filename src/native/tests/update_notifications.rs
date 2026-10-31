@@ -1047,6 +1047,78 @@ fn banner_pointer_uses_content_geometry_with_rail_and_hidden_tab_bar() {
     }
 }
 
+/// The file-open confirmation is modal: while it is open it owns the pointer
+/// and the keyboard, so a press on the banner row never activates View release,
+/// Skip or Dismiss, and nothing reaches the terminal or the opener.
+#[test]
+fn an_open_file_confirmation_owns_input_and_the_banner_row_stays_inert() {
+    let _p = primary(true);
+    for action in [
+        crate::update::view::BannerZone::ViewRelease,
+        crate::update::view::BannerZone::SkipVersion,
+        crate::update::view::BannerZone::Dismiss,
+    ] {
+        let recorder = BannerRecordingWriter::default();
+        let bytes = Arc::clone(&recorder.0);
+        let writer: PtyWriter = Arc::new(Mutex::new(Box::new(recorder)));
+        let (mut app, terminal) = headless_app_with_writer(
+            NativeOptions::default(),
+            Dimensions::new(80, 24),
+            Settings::default(),
+            writer,
+        );
+        app.on_window_focus_changed_for_test(true);
+        app.set_test_cell_for_test(cell(10, 20));
+        app.set_test_surface_for_test(800, 480, WindowPadding::ZERO);
+        app.enable_fake_macos_opener_for_test();
+        terminal
+            .lock()
+            .expect("terminal")
+            .advance(b"\x1b[?1000h\x1b[?1006h");
+        app.update_transport_for_test().push_release("v99.0.0");
+        check_now(&mut app);
+        assert_eq!(app.update_banner_for_test(), Some(NEWER));
+        let layout = app
+            .update_banner_layout_for_test(app.banner_columns_for_test())
+            .expect("banner");
+        let column = layout
+            .zones
+            .iter()
+            .find(|(zone, _)| *zone == action)
+            .expect("zone")
+            .1
+            .start;
+        let (offset_x, offset_y) = app.tab_chrome_offset_px_for_test().expect("geometry");
+        assert!(app.open_terminal_uri_for_test("file:///tmp/one"));
+        let _ = app.render_overlay_rows_for_test(80, 24);
+        assert!(app.overlay_open_for_test(), "{action:?}");
+        app.pointer_move_for_test(offset_x + (column as f64 + 0.5) * 10.0, offset_y + 12.0);
+        app.mouse_left_press_for_test();
+        app.mouse_left_release_for_test();
+        assert_eq!(app.update_opened_for_test(), None, "{action:?}");
+        assert_eq!(app.update_banner_for_test(), Some(NEWER), "{action:?}");
+        assert_ne!(
+            app.update_status_for_test(),
+            "Version 99.0.0 skipped",
+            "{action:?}"
+        );
+        assert!(bytes.lock().expect("bytes").is_empty(), "{action:?}");
+        assert!(app.fake_opened_for_test().is_empty(), "{action:?}");
+        // The keyboard belongs to the confirmation too: Enter cancels it and
+        // still leaves the banner and the opener untouched.
+        if app.overlay_open_for_test() {
+            app.drive_overlay_key_for_test(
+                WinitKey::Named(winit::keyboard::NamedKey::Enter),
+                false,
+                false,
+            );
+        }
+        assert!(app.fake_opened_for_test().is_empty(), "{action:?}");
+        assert_eq!(app.update_opened_for_test(), None, "{action:?}");
+        assert_eq!(app.update_banner_for_test(), Some(NEWER), "{action:?}");
+    }
+}
+
 #[test]
 fn a_press_on_a_banner_zone_acts_and_a_press_elsewhere_reaches_the_terminal() {
     let _p = primary(true);
@@ -1245,6 +1317,41 @@ fn about_shows_the_one_line_status_and_a_check_button() {
         1
     );
     assert!(rows(&mut app).contains("Updates: Update check failed"));
+}
+
+/// A worker retains its outcome and then clears its in-flight flag. When the
+/// flag turns false between the handler run and the predicate read of one pump
+/// iteration, the outcome must still be handled before the pump returns.
+#[test]
+fn the_pump_handles_an_outcome_that_lands_between_the_handler_and_the_predicate() {
+    use crate::update::service::Stage;
+    use std::sync::mpsc;
+    let _p = primary(true);
+    let mut app = app();
+    app.update_transport_for_test().push_release("v99.0.0");
+    let (go_tx, go_rx) = mpsc::channel::<()>();
+    let go_rx = Mutex::new(go_rx);
+    app.update_service_for_test()
+        .set_hook(Stage::BeforeCheck, move || {
+            let _ = go_rx
+                .lock()
+                .expect("lock")
+                .recv_timeout(Duration::from_secs(10));
+        });
+    app.apply_update_action(UpdateAction::CheckNow);
+    let released = std::cell::Cell::new(false);
+    app.pump_update_until_for_test(|app| {
+        // The first handler run saw nothing (the worker is parked). Let the
+        // worker finish entirely before this predicate reads the flag.
+        if !released.replace(true) {
+            go_tx.send(()).expect("release");
+            while app.update_service_for_test().is_checking() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        !app.update_service_for_test().is_checking()
+    });
+    assert_eq!(app.update_banner_for_test(), Some(NEWER));
 }
 
 #[test]

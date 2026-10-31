@@ -1778,3 +1778,48 @@ fn wide_padding_survives_eager_and_lazy_reflow_without_source_spaces() {
         assert_eq!(terminal.search(text, SearchOptions::default()).len(), 1);
     }
 }
+
+#[test]
+fn tiny_history_clear_preserves_live_style_and_link_state() {
+    for limit in [0, 1] {
+        for clear in [b"\x1b[22J".as_slice(), b"\x1b[2J"] {
+            for alternate in [false, true] {
+                let mut t = Terminal::new(8, 3);
+                t.set_scrollback_limit(limit);
+                if alternate {
+                    t.advance(b"\x1b[?1049h");
+                }
+                t.advance(b"\x1b[1;31m\x1b]8;;https://example.test/link\x07a\r\nb\r\nc\r\nd");
+                t.advance(clear);
+                let pos = t.screen().cursor();
+                t.advance(b"Z");
+                let cell = t.screen().cell(pos.row, pos.column).unwrap();
+                assert_eq!(
+                    cell.ch, 'Z',
+                    "limit={limit} clear={clear:?} alternate={alternate}"
+                );
+                assert!(cell.attrs.bold());
+                assert_eq!(cell.attrs.foreground, super::Color::Indexed(1));
+                let link = cell.attrs.hyperlink.expect("live link");
+                assert_eq!(t.hyperlink(link).unwrap().uri, "https://example.test/link");
+                t.advance(b"\x1b]8;;\x07\x1b[0mY");
+                let next = t.screen().cell(pos.row, pos.column + 1).unwrap();
+                assert_eq!(next.ch, 'Y');
+                assert!(!next.attrs.bold());
+                assert!(next.attrs.hyperlink.is_none());
+                t.resize(6, 4);
+                let snapshot = t.snapshot();
+                let z = snapshot
+                    .cells
+                    .iter()
+                    .find(|c| c.ch == 'Z')
+                    .expect("Z survives resize");
+                assert!(z.attrs.bold());
+                assert_eq!(
+                    t.hyperlink(z.attrs.hyperlink.unwrap()).unwrap().uri,
+                    "https://example.test/link"
+                );
+            }
+        }
+    }
+}

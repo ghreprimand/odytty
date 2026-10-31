@@ -1147,3 +1147,61 @@ fn the_short_control_dir_is_per_user_and_always_fits() {
         103
     ));
 }
+
+#[cfg(unix)]
+#[test]
+fn remote_bootstrap_emits_encoded_osc7_for_hostile_working_directory() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let scratch = crate::test_dirs::ScratchDir::new("remote-osc7-");
+    let leaf = "literal\\n\\e\x07\x1b]2;INJECT\x07é";
+    let cwd = scratch.path().join(leaf);
+    std::fs::create_dir(&cwd).unwrap();
+    let command = ssh_command_for_host_with_integration(&host("example.invalid"), true).unwrap();
+    let script = bootstrap_arg(&command);
+    let env = crate::test_dirs::ChildEnv::new();
+    let mut child = Command::new("sh")
+        .arg("-c")
+        .arg(script)
+        .envs(env.vars())
+        .env("TMPDIR", scratch.path())
+        .env_remove("ODYTTY_SHELL_INTEGRATION")
+        .current_dir(&cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("launch local bootstrap");
+    child.stdin.take().unwrap().write_all(b"exit\n").unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let output = String::from_utf8(out.stdout).unwrap();
+    assert!(!output.contains("\x1b]2;INJECT"));
+    let marker = "\x1b]7;file://";
+    assert_eq!(output.matches(marker).count(), 1, "{output:?}");
+    let encoded = output
+        .split_once(marker)
+        .unwrap()
+        .1
+        .split_once('\x07')
+        .unwrap()
+        .0
+        .as_bytes();
+    let mut decoded = Vec::new();
+    let mut at = 0;
+    while at < encoded.len() {
+        if encoded[at] == b'%' {
+            let hex = std::str::from_utf8(&encoded[at + 1..at + 3]).unwrap();
+            decoded.push(u8::from_str_radix(hex, 16).unwrap());
+            at += 3;
+        } else {
+            decoded.push(encoded[at]);
+            at += 1;
+        }
+    }
+    assert_eq!(decoded, cwd.as_os_str().as_encoded_bytes());
+}

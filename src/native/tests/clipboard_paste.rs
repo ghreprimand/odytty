@@ -523,3 +523,57 @@ fn pty_output_pumps_into_terminal_snapshot() {
         "snapshot should contain the command output"
     );
 }
+
+#[test]
+fn cr_and_crlf_paste_routes_hold_cancel_and_confirm() {
+    for (text, expected) in [
+        ("alpha\rbeta", b"alpha\rbeta".as_slice()),
+        ("alpha\r\nbeta", b"alpha\rbeta".as_slice()),
+    ] {
+        for route in 0..6 {
+            let available = route != 3
+                || cfg!(all(
+                    unix,
+                    not(any(
+                        target_os = "macos",
+                        target_os = "android",
+                        target_os = "emscripten"
+                    ))
+                ));
+            for confirm in [false, true] {
+                let (mut app, bytes, _) = paste_app();
+                app.inject_paste_text_for_test(text);
+                match route {
+                    0 => app.handle_paste_shortcut_for_test(),
+                    1 => app.handle_palette_action_for_test("paste"),
+                    2 => app.route_context_menu_paste_for_test(),
+                    3 => app.handle_primary_paste_for_test(),
+                    4 => app.route_external_text_drop_for_test(text),
+                    _ => app.route_automation_paste_for_test(text),
+                }
+                assert_eq!(
+                    app.risky_paste_pending_for_test(),
+                    available,
+                    "route={route} text={text:?}"
+                );
+                assert!(
+                    bytes.lock().unwrap().is_empty(),
+                    "before decision route={route}"
+                );
+                if available && confirm {
+                    app.confirm_risky_paste_for_test(false);
+                    assert_eq!(
+                        &*bytes.lock().unwrap(),
+                        expected,
+                        "route={route} text={text:?}"
+                    );
+                } else {
+                    if available {
+                        app.cancel_risky_paste_for_test();
+                    }
+                    assert!(bytes.lock().unwrap().is_empty(), "cancel route={route}");
+                }
+            }
+        }
+    }
+}

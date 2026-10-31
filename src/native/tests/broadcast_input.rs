@@ -941,3 +941,37 @@ fn phase9_broadcast_keyboard_bytes_follow_origin_protocol_on_every_platform() {
         assert_eq!(bytes(recorded), b"\x1b[97u\x1b[97;1:3u");
     }
 }
+
+#[test]
+fn carriage_return_pastes_hold_and_cancel_for_broadcast_receivers() {
+    for text in ["one\rtwo", "one\r\ntwo"] {
+        for remote in [false, true] {
+            let (mut app, _, first) = app();
+            let first_token = app.active_session_token_for_test();
+            let (second_writer, second) = recording();
+            let (second_token, second_terminal) = split(&mut app, second_writer);
+            app.focus_session_token_for_test(second_token);
+            if remote {
+                app.set_active_remote_destination_for_test(Some("example.invalid".to_owned()));
+            }
+            add_receiver(&mut app, second_token);
+            app.focus_session_token_for_test(first_token);
+            second_terminal.lock().unwrap().advance(b"\x1b[?2004h");
+            app.inject_paste_text_for_test(text);
+            app.handle_paste_shortcut_for_test();
+            assert!(app.risky_paste_pending_for_test());
+            assert!(bytes(&first).is_empty() && bytes(&second).is_empty());
+            app.cancel_risky_paste_for_test();
+            assert!(bytes(&first).is_empty() && bytes(&second).is_empty());
+            app.inject_paste_text_for_test(text);
+            app.handle_paste_shortcut_for_test();
+            assert!(bytes(&first).is_empty() && bytes(&second).is_empty());
+            app.confirm_risky_paste_for_test(false);
+            assert_eq!(bytes(&first), b"one\rtwo");
+            assert_eq!(
+                bytes(&second),
+                flatten_chunks(&encode_paste_chunks(text, true, PASTE_CHUNK_SIZE))
+            );
+        }
+    }
+}

@@ -65,6 +65,11 @@ impl App {
     /// missing opener (`xdg-open`/`open` not found) is the common failure and is
     /// reported with the program name so the user knows what to install/repair.
     pub(in crate::native) fn spawn_open_or_notice(&mut self, argv: &[String]) {
+        #[cfg(test)]
+        if let Some(opened) = self.test_opened_argv.as_mut() {
+            opened.push(argv.to_vec());
+            return;
+        }
         if let Err(error) = spawn_detached(argv) {
             let program = argv.first().map(String::as_str).unwrap_or("opener");
             let message = if error.kind() == std::io::ErrorKind::NotFound {

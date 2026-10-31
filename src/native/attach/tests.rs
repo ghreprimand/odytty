@@ -1843,3 +1843,53 @@ fn nonblocking_resize_retry_never_waits_and_recovers_after_the_host_drains() {
         }
     ));
 }
+
+#[test]
+fn attached_cr_pastes_wait_for_confirmation_and_cancel_sends_no_input() {
+    for text in ["alpha\rbeta", "alpha\r\nbeta"] {
+        let dims = Dimensions::new(80, 24);
+        let terminal = Terminal::new(dims.columns, dims.rows);
+        let (frames_tx, frames_rx) = mpsc::channel();
+        let id = "paste-attach";
+        let (base, host) =
+            spawn_resolved_fake_host(id, snapshot_bytes(&terminal), move |mut stream| {
+                loop {
+                    let frame = read_client_frame(&mut stream).expect("read frame");
+                    let done = matches!(frame, ClientFrame::Detach);
+                    frames_tx.send(frame).unwrap();
+                    if done {
+                        break;
+                    }
+                }
+            });
+        let mut app = build_attach_app(dims);
+        let (tx, _rx) = mpsc::channel();
+        app.attach_session_with_sink_for_test(Some(base.path()), id, ChannelSink(tx))
+            .unwrap();
+        app.inject_paste_text_for_test(text);
+        app.handle_paste_shortcut_for_test();
+        assert!(app.risky_paste_pending_for_test());
+        app.cancel_risky_paste_for_test();
+        app.inject_paste_text_for_test(text);
+        app.handle_paste_shortcut_for_test();
+        assert!(app.risky_paste_pending_for_test());
+        // The writer can send resize frames during attach, but no input may precede consent.
+        for frame in frames_rx.try_iter() {
+            assert!(
+                !matches!(frame, ClientFrame::Input(_)),
+                "input before confirmation: {frame:?}"
+            );
+        }
+        app.confirm_risky_paste_for_test(false);
+        app.close_all_sessions_for_test();
+        join_within(host, "paste fake host");
+        let input: Vec<_> = frames_rx
+            .try_iter()
+            .filter_map(|frame| match frame {
+                ClientFrame::Input(bytes) => Some(bytes),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(input, [b"alpha\rbeta".to_vec()]);
+    }
+}

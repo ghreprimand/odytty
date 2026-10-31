@@ -511,3 +511,6 @@ fn event_loop_dependent_tests_all_execute_in_one_process() {
 }
 
 mod quick_terminal_choices;
+
+#[cfg(windows)]
+mod powershell_osc7;

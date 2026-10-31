@@ -1028,6 +1028,12 @@ impl App {
 
     /// Pump the update events until `done` holds (a worker finished, a write
     /// landed), as the event loop would.
+    ///
+    /// A worker retains its outcome and only then clears its in-flight flag,
+    /// so a predicate such as "no check is running" can turn true between the
+    /// handler run and the predicate read of one iteration. The outcome would
+    /// then be left unhandled. One more handler run after the predicate holds
+    /// consumes anything that arrived in that window.
     pub(in crate::native) fn pump_update_until_for_test(
         &mut self,
         done: impl Fn(&mut App) -> bool,
@@ -1036,6 +1042,7 @@ impl App {
         loop {
             self.handle_update_changed();
             if done(self) {
+                self.handle_update_changed();
                 return;
             }
             assert!(Instant::now() < give_up, "update work never settled");

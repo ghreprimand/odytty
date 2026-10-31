@@ -384,6 +384,12 @@ pub(in crate::native) struct App {
     /// Optional update notifications: this window's vote, retained results,
     /// banner, and first-launch card state. Idle and silent with checks off.
     pub(super) update: update_ui::UpdateUi,
+    #[cfg(test)]
+    pub(super) test_opener_os: Option<super::platform_opener::OpenerOs>,
+    #[cfg(test)]
+    pub(super) test_local_cwd_trusted: Option<bool>,
+    #[cfg(test)]
+    pub(super) test_opened_argv: Option<Vec<Vec<String>>>,
     /// OSC 52 write authority is native-window state: one bounded pending
     /// request, ephemeral per-PTY consent, and the neutral-notice rate limit.
     pub(super) osc52_write: osc52::Osc52WriteState,
@@ -935,6 +941,12 @@ impl App {
             bell_flash_epoch: 0,
             open_notice: None,
             update,
+            #[cfg(test)]
+            test_opener_os: None,
+            #[cfg(test)]
+            test_local_cwd_trusted: None,
+            #[cfg(test)]
+            test_opened_argv: None,
             osc52_write: osc52::Osc52WriteState::default(),
             click_hint: click_hint::ClickHintState::default(),
             transient_hud: transient_hud::TransientHud::default(),

@@ -107,6 +107,10 @@ pub(super) enum TransportError {
     /// handle and never reports it.
     #[cfg_attr(not(unix), allow(dead_code))]
     ObjectChanged,
+    /// `S=` declared a size that is neither the whole shared-memory object
+    /// nor the exact bytes the read covers. Partial reads are not honoured.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    RangeUnsupported,
 }
 
 impl TransportError {
@@ -121,6 +125,7 @@ impl TransportError {
             TransportError::TooLarge => "EFBIG:payload-too-large",
             TransportError::ShmError(_) => "EIO:shm-failed",
             TransportError::ObjectChanged => "EPERM:object-changed",
+            TransportError::RangeUnsupported => "EINVAL:unsupported-range",
         }
     }
 }
@@ -519,18 +524,32 @@ pub(super) fn read_temp_transport(
 // t=s: POSIX shared memory transport
 // ---------------------------------------------------------------------------
 
+/// Test entry: [`read_shm_transport_declared`] with no declared size.
+#[cfg(all(unix, test))]
+pub(super) fn read_shm_transport(
+    raw_name: &[u8],
+    max_read: usize,
+    wanted: Option<usize>,
+) -> Result<Vec<u8>, TransportError> {
+    read_shm_transport_declared(raw_name, max_read, wanted, None)
+}
+
 /// Read image data from a POSIX shared memory segment. The segment is opened
 /// read-only and unlinked only after its bytes were read within the size cap,
 /// and only while the name provably still binds the object that was read; see
 /// [`shm_identity_proves_object`]. The name must contain no path separators: it is passed directly to `shm_open`.
 ///
 /// `max_read` is the maximum bytes to read. `wanted` is the payload length the
-/// command transmitted, when known; see [`shm_read_len`].
+/// command transmitted, when known; see [`shm_read_len`]. `declared` is the
+/// size sent with `S=`, which must name the whole read (see
+/// [`shm_declared_size_matches`]); otherwise nothing is read and the name is
+/// kept.
 #[cfg(unix)]
-pub(super) fn read_shm_transport(
+pub(super) fn read_shm_transport_declared(
     raw_name: &[u8],
     max_read: usize,
     wanted: Option<usize>,
+    declared: Option<u64>,
 ) -> Result<Vec<u8>, TransportError> {
     let name_str = std::str::from_utf8(raw_name).map_err(|_| TransportError::InvalidPath)?;
 
@@ -565,7 +584,7 @@ pub(super) fn read_shm_transport(
     // Copy through a fault-contained reader. Positional reads avoid mappings
     // on platforms that support them; macOS isolates its mmap-only shm access
     // in a child so a concurrent truncate cannot deliver SIGBUS to OdyTTY.
-    let result = read_shm_fd(fd, max_read, wanted);
+    let result = read_shm_fd_declared(fd, max_read, wanted, declared);
 
     let result = result.and_then(|data| {
         #[cfg(test)]
@@ -668,6 +687,18 @@ pub(super) fn read_shm_transport(
     ))
 }
 
+/// Unsupported off Unix, exactly as `read_shm_transport`; the declared size
+/// is never examined.
+#[cfg(not(unix))]
+pub(super) fn read_shm_transport_declared(
+    raw_name: &[u8],
+    max_read: usize,
+    wanted: Option<usize>,
+    _declared: Option<u64>,
+) -> Result<Vec<u8>, TransportError> {
+    read_shm_transport(raw_name, max_read, wanted)
+}
+
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
@@ -723,16 +754,64 @@ fn read_opened_file(file: &std::fs::File, max_read: usize) -> Result<Vec<u8>, Tr
     Ok(buf)
 }
 
-#[cfg(unix)]
+/// Test entry: the shared-memory copy with no declared size.
+#[cfg(all(unix, test))]
 pub(super) fn read_shm_fd(
     fd: i32,
     max_read: usize,
     wanted: Option<usize>,
 ) -> Result<Vec<u8>, TransportError> {
+    read_shm_fd_declared(fd, max_read, wanted, None)
+}
+
+#[cfg(unix)]
+fn read_shm_fd_declared(
+    fd: i32,
+    max_read: usize,
+    wanted: Option<usize>,
+    declared: Option<u64>,
+) -> Result<Vec<u8>, TransportError> {
     let cap = max_read.min(MAX_TRANSPORT_READ_BYTES);
     let object_size = shm_object_size(fd)?;
     let read_len = shm_read_len(object_size, wanted, cap)?;
+    if let Some(declared) = declared
+        && !shm_declared_size_matches(declared, object_size, read_len, page_size())
+    {
+        return Err(TransportError::RangeUnsupported);
+    }
     read_shm_fd_at_size(fd, object_size, read_len)
+}
+
+/// Whether `S=declared` names the whole shared-memory read: the object's full
+/// size, or exactly the `read_len` bytes an uncompressed raw payload is read
+/// at. On macOS the reported object size is the payload rounded up to a
+/// whole page, so a declared size whose page round-up is the object size also
+/// names the whole object; the read and its page-padding handling are then
+/// unchanged. Any other size would be a partial read, which is not honoured.
+#[cfg(unix)]
+pub(super) fn shm_declared_size_matches(
+    declared: u64,
+    object_size: usize,
+    read_len: usize,
+    page_size: usize,
+) -> bool {
+    let Ok(declared) = usize::try_from(declared) else {
+        return false;
+    };
+    if declared == object_size || declared == read_len {
+        return true;
+    }
+    cfg!(target_os = "macos")
+        && page_size > 0
+        && declared < object_size
+        && declared.div_ceil(page_size).saturating_mul(page_size) == object_size
+}
+
+#[cfg(unix)]
+fn page_size() -> usize {
+    // SAFETY: sysconf has no memory-safety preconditions.
+    let size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+    usize::try_from(size).unwrap_or(0)
 }
 
 /// How many bytes to read from a shared-memory object of `object_size` bytes.

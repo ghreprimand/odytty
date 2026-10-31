@@ -23,6 +23,7 @@
 
 mod contracts;
 mod dialogs;
+mod file_open_dialog;
 mod input;
 mod layout;
 mod render;

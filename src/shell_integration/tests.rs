@@ -1588,3 +1588,64 @@ fn direct_shell_children_keep_writes_out_of_inherited_state_dirs() {
         }
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn fish_and_zsh_osc7_encode_controls_backslashes_and_unicode() {
+    use std::process::Command;
+    let base = crate::test_dirs::ScratchDir::new("osc7-shell-");
+    let leaf = "cwd\\n\\e\u{7}\u{1b}]2;INJECT\u{7}\u{e9}";
+    let dir = base.path().join(leaf);
+    fs::create_dir_all(&dir).unwrap();
+    for (shell, candidates, setup, emit) in [
+        (
+            "fish",
+            ["/usr/bin/fish", "/bin/fish", "/usr/local/bin/fish"],
+            "function fish_prompt; end\n",
+            "fish_prompt",
+        ),
+        (
+            "zsh",
+            ["/usr/bin/zsh", "/bin/zsh", "/usr/local/bin/zsh"],
+            "",
+            "__odytty_precmd",
+        ),
+    ] {
+        let Some(binary) = candidates.iter().find(|p| Path::new(p).is_file()) else {
+            eprintln!("ODYTTY_TEST_SKIP: {shell} unavailable");
+            continue;
+        };
+        let snippet = snippet_for_shell(shell).unwrap();
+        let script = format!("{setup}\n{snippet}\n{emit}\n");
+        let child_env = crate::test_dirs::ChildEnv::new();
+        let output = Command::new(binary)
+            .envs(child_env.vars())
+            .env_remove("ODYTTY_SHELL_INTEGRATION")
+            .current_dir(&dir)
+            .arg("-c")
+            .arg(script)
+            .output()
+            .expect("run shell");
+        assert!(
+            output.status.success(),
+            "{shell}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(!stdout.contains("\x1b]2;INJECT"), "{shell}");
+        let marker = "\x1b]7;file://";
+        assert_eq!(stdout.matches(marker).count(), 1, "{shell}: {stdout:?}");
+        let payload = stdout
+            .split_once(marker)
+            .unwrap()
+            .1
+            .split_once('\x07')
+            .unwrap()
+            .0;
+        assert_eq!(
+            percent_decode_for_test(payload.as_bytes()),
+            dir.as_os_str().as_encoded_bytes(),
+            "{shell}"
+        );
+    }
+}

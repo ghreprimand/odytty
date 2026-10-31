@@ -297,6 +297,20 @@ impl App {
                 self.flush_pending_overlay_settings();
                 self.overlay.close();
             }
+            OverlayOutcome::ConfirmFileOpen(target) => {
+                if self.grid.columns >= 40
+                    && self.grid.rows >= 13
+                    && super::safe_file_open::absolute_target(&target).is_some()
+                {
+                    let argv = super::platform_opener::open_default_argv(
+                        self.terminal_opener_os(),
+                        &target,
+                    );
+                    self.spawn_open_or_notice(&argv);
+                } else {
+                    self.raise_open_notice("File open could not be confirmed.".to_owned());
+                }
+            }
             OverlayOutcome::RiskyPaste => self.commit_pending_text_paste(false),
             OverlayOutcome::RiskyPasteOneLine => self.commit_pending_text_paste(true),
             OverlayOutcome::RiskyPasteCancel => self.cancel_pending_text_paste(),
@@ -807,8 +821,7 @@ impl App {
             // never panics the UI.
             OverlayOutcome::ContextMenuOpenPath(resolved) => {
                 self.flush_pending_overlay_settings();
-                let argv = self.path_open_argv_for(&resolved);
-                self.spawn_open_or_notice(&argv);
+                self.open_terminal_path(&resolved);
             }
             // Open the resolved image span in the in-terminal viewer.
             OverlayOutcome::ContextMenuOpenInOdytty(resolved) => {

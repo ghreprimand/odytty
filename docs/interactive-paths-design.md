@@ -230,7 +230,9 @@ Selection and search-match highlighting, by contrast, now render per pane.
 
 **Shipped in C3.** All spawns are **argv vectors**, never a shell string, routed
 through the single `spawn_detached(argv)` point shared with the OSC 8 hyperlink
-open.
+open. On macOS, terminal-originated paths sent to the default opener first
+require confirmation of the captured destination. Explicit editor and Open With
+choices retain their existing routes.
 
 | Span kind | Action | argv |
 |-----------|--------|------|

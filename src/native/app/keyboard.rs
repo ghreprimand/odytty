@@ -1009,6 +1009,9 @@ impl App {
             self.request_selection_redraw();
             return;
         }
+        if self.overlay.is_confirm_file() && event_type == KeyEventType::Repeat {
+            return;
+        }
         // Key-remap chord capture: when the key-remap modal is
         // armed to capture a chord, this MUST be the first thing we do - route
         // the raw key through `chord_from_winit` BEFORE the lossy

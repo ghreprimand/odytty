@@ -128,3 +128,328 @@ fn ctrl_hover_arms_underline_over_url() {
         "open-modifier hover arms the underline over the bare-URL span"
     );
 }
+
+#[test]
+fn macos_osc8_file_requires_confirmation_and_captures_the_destination() {
+    let mut app = build_app(b"\x1b]8;;file:///tmp/name%20with%20space\x07misleading\x1b]8;;\x07");
+    app.enable_fake_macos_opener_for_test();
+    app.set_super_key_for_test(true);
+    app.pointer_move_for_test(f64::from(CELL_W) * 1.5, f64::from(CELL_H) * 0.5);
+    app.mouse_left_press_for_test();
+    assert!(app.fake_opened_for_test().is_empty());
+    let rows = app.render_overlay_rows_for_test(80, 24).join("\n");
+    assert!(rows.contains("/tmp/name\\x20with\\x20space"), "{rows}");
+    assert!(!rows.contains("misleading"), "{rows}");
+    app.drive_overlay_key_for_test(
+        winit::keyboard::Key::Named(winit::keyboard::NamedKey::Enter),
+        false,
+        false,
+    );
+    assert!(
+        app.fake_opened_for_test().is_empty(),
+        "Enter defaults to cancel"
+    );
+    app.pointer_move_for_test(f64::from(CELL_W) * 1.5, f64::from(CELL_H) * 0.5);
+    app.mouse_left_press_for_test();
+    let _ = app.render_overlay_rows_for_test(80, 24);
+    app.drive_overlay_key_for_test(winit::keyboard::Key::Character("o".into()), false, false);
+    assert_eq!(
+        app.fake_opened_for_test(),
+        &[vec!["open".to_owned(), "/tmp/name with space".to_owned()]]
+    );
+}
+
+#[test]
+fn macos_detected_file_url_does_not_open_before_confirmation() {
+    let mut app = build_app(b"file:///tmp/readme");
+    app.enable_fake_macos_opener_for_test();
+    app.set_super_key_for_test(true);
+    app.pointer_move_for_test(f64::from(CELL_W) * 5.5, f64::from(CELL_H) * 0.5);
+    app.mouse_left_press_for_test();
+    assert!(app.fake_opened_for_test().is_empty());
+    let rows = app.render_overlay_rows_for_test(80, 24).join("\n");
+    assert!(rows.contains("/tmp/readme"), "{rows}");
+    app.drive_overlay_key_for_test(
+        winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape),
+        false,
+        false,
+    );
+    assert!(app.fake_opened_for_test().is_empty());
+}
+
+#[test]
+fn macos_context_path_and_replacement_keep_only_the_confirmed_target() {
+    use crate::native::overlay::OverlayOutcome;
+    use crate::paths::{FsKind, Resolved};
+    let mut app = build_app(b"");
+    app.enable_fake_macos_opener_for_test();
+    let path = |abs: &str| Resolved {
+        abs: abs.to_owned(),
+        kind: FsKind::File,
+        line: None,
+        col: None,
+    };
+    app.apply_overlay_outcome_for_test(OverlayOutcome::ContextMenuOpenPath(Box::new(path(
+        "/tmp/first",
+    ))));
+    assert!(app.fake_opened_for_test().is_empty());
+    app.apply_overlay_outcome_for_test(OverlayOutcome::ContextMenuOpenPath(Box::new(path(
+        "/tmp/link",
+    ))));
+    let rows = app.render_overlay_rows_for_test(80, 24).join("\n");
+    assert!(rows.contains("/tmp/link"), "{rows}");
+    assert!(!rows.contains("/tmp/first"), "{rows}");
+    app.drive_overlay_key_for_test(winit::keyboard::Key::Character("o".into()), false, false);
+    assert_eq!(
+        app.fake_opened_for_test(),
+        &[vec!["open".to_owned(), "/tmp/link".to_owned()]]
+    );
+}
+
+#[test]
+fn macos_unanchored_or_malformed_file_uri_never_launches() {
+    let mut app = build_app(b"");
+    app.enable_fake_macos_opener_for_test();
+    for uri in [
+        "file:relative",
+        "file:///tmp/%",
+        "file://remote.invalid/tmp/a",
+        "file:///tmp/%00",
+    ] {
+        assert!(!app.open_terminal_uri_for_test(uri), "{uri}");
+        assert!(app.fake_opened_for_test().is_empty());
+    }
+}
+
+#[test]
+fn macos_preview_escapes_invisible_and_line_breaking_characters() {
+    use crate::paths::{FsKind, Resolved};
+    let mut app = build_app(b"");
+    app.enable_fake_macos_opener_for_test();
+    let path = Resolved {
+        abs: "/tmp/one\n\u{202e}two".to_owned(),
+        kind: FsKind::File,
+        line: None,
+        col: None,
+    };
+    app.open_terminal_path_for_test(&path);
+    let rows = app.render_overlay_rows_for_test(80, 24).join("\n");
+    assert!(rows.contains("/tmp/one\\u{A}\\u{202E}two"), "{rows}");
+    assert!(app.fake_opened_for_test().is_empty());
+}
+
+#[test]
+fn macos_relative_target_uses_local_cwd_and_refuses_remote_session() {
+    let mut app = build_app(b"\x1b]7;file://localhost/work\x07");
+    app.enable_fake_macos_opener_for_test();
+    app.set_local_cwd_trusted_for_test(true);
+    assert!(app.open_terminal_uri_for_test("file:child%20name"));
+    let rows = app.render_overlay_rows_for_test(80, 24).join("\n");
+    assert!(rows.contains("/work/child\\x20name"), "{rows}");
+    app.drive_overlay_key_for_test(
+        winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape),
+        false,
+        false,
+    );
+    app.mark_remote_session_for_test();
+    assert!(!app.open_terminal_uri_for_test("file:child%20name"));
+    assert!(app.fake_opened_for_test().is_empty());
+}
+
+#[test]
+fn macos_file_confirmation_rejects_when_clipped_by_resize() {
+    let mut app = build_app(b"");
+    app.enable_fake_macos_opener_for_test();
+    assert!(app.open_terminal_uri_for_test("file:///tmp/readme"));
+    assert!(app.resize_grid(cell(CELL_W, CELL_H), 160, 50));
+    app.drive_overlay_key_for_test(winit::keyboard::Key::Character("o".into()), false, false);
+    assert!(app.fake_opened_for_test().is_empty());
+}
+
+#[test]
+fn non_macos_default_open_behavior_and_macos_web_are_preserved() {
+    use crate::native::app::platform_opener::OpenerOs;
+    let mut app = build_app(b"");
+    app.enable_fake_macos_opener_for_test();
+    app.set_opener_os_for_test(OpenerOs::Linux);
+    assert!(app.open_terminal_uri_for_test("file:///tmp/local"));
+    app.set_opener_os_for_test(OpenerOs::Windows);
+    assert!(app.open_terminal_uri_for_test("file:///tmp/local"));
+    app.set_opener_os_for_test(OpenerOs::Macos);
+    assert!(app.open_terminal_uri_for_test("https://example.com"));
+    assert_eq!(
+        app.fake_opened_for_test(),
+        &[
+            vec!["xdg-open".to_owned(), "file:///tmp/local".to_owned()],
+            vec!["explorer".to_owned(), "file:///tmp/local".to_owned()],
+            vec!["open".to_owned(), "https://example.com".to_owned()],
+        ]
+    );
+}
+
+#[test]
+fn replacing_a_pending_file_with_a_refused_target_cancels_the_first() {
+    let mut app = build_app(b"");
+    app.enable_fake_macos_opener_for_test();
+    assert!(app.open_terminal_uri_for_test("file:///tmp/first"));
+    assert!(!app.open_terminal_uri_for_test("file:///tmp/%"));
+    assert!(!app.overlay_open_for_test());
+    assert!(app.fake_opened_for_test().is_empty());
+}
+
+#[test]
+fn macos_detected_path_click_uses_the_same_confirmation() {
+    use crate::native::app::interactive_paths::MapProbe;
+    use crate::paths::FsKind;
+    let mut app = build_app(b"/tmp/link");
+    app.enable_fake_macos_opener_for_test();
+    app.set_test_path_probe_for_test(MapProbe::new([("/tmp/link", FsKind::File)]));
+    app.set_interactive_paths_for_test(true);
+    app.set_super_key_for_test(true);
+    app.pointer_move_for_test(f64::from(CELL_W) * 2.5, f64::from(CELL_H) * 0.5);
+    app.mouse_left_press_for_test();
+    assert!(app.fake_opened_for_test().is_empty());
+    let rows = app.render_overlay_rows_for_test(80, 24).join("\n");
+    assert!(rows.contains("/tmp/link"), "{rows}");
+    app.drive_overlay_key_for_test(winit::keyboard::Key::Character("o".into()), false, false);
+    assert_eq!(
+        app.fake_opened_for_test(),
+        &[vec!["open".to_owned(), "/tmp/link".to_owned()]]
+    );
+}
+
+#[test]
+fn macos_file_confirmation_real_pointer_open_and_cancel() {
+    let mut app = build_app(b"");
+    app.enable_fake_macos_opener_for_test();
+    assert!(app.open_terminal_uri_for_test("file:///tmp/one"));
+    let _ = app.render_overlay_rows_for_test(80, 24);
+    let cell = app.file_confirmation_cell_for_test(3);
+    app.set_pointer_cell_for_test(cell.row, cell.column);
+    app.mouse_left_press_for_test();
+    assert!(app.fake_opened_for_test().is_empty());
+    assert!(!app.overlay_open_for_test());
+    assert!(app.open_terminal_uri_for_test("file:///tmp/two"));
+    let _ = app.render_overlay_rows_for_test(80, 24);
+    let cell = app.file_confirmation_cell_for_test(25);
+    app.set_pointer_cell_for_test(cell.row, cell.column);
+    app.mouse_left_press_for_test();
+    assert_eq!(
+        app.fake_opened_for_test(),
+        &[vec!["open".to_owned(), "/tmp/two".to_owned()]]
+    );
+}
+
+#[test]
+fn macos_explicit_editor_selection_remains_direct() {
+    use crate::paths::{FsKind, Resolved};
+    let mut app = build_app(b"");
+    app.enable_fake_macos_opener_for_test();
+    app.set_interactive_paths_editor_for_test("custom-editor");
+    let target = Resolved {
+        abs: "/tmp/file".to_owned(),
+        kind: FsKind::File,
+        line: Some(7),
+        col: None,
+    };
+    assert!(app.open_terminal_path_for_test(&target));
+    assert!(!app.overlay_open_for_test());
+    assert_eq!(app.fake_opened_for_test().len(), 1);
+    assert_eq!(app.fake_opened_for_test()[0][0], "custom-editor");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_native_opener_selects_the_confirming_platform_policy() {
+    assert_eq!(
+        crate::native::app::platform_opener::OpenerOs::host(),
+        crate::native::app::platform_opener::OpenerOs::Macos
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn macos_symlink_path_is_confirmed_as_the_captured_link() {
+    use crate::paths::{FsKind, Resolved};
+    use std::os::unix::fs::symlink;
+    let scratch = crate::test_dirs::ScratchDir::new("open-link");
+    let link = scratch.path().join("link");
+    symlink("target", &link).expect("symlink fixture");
+    let path = link.to_str().expect("utf8 fixture").to_owned();
+    let mut app = build_app(b"");
+    app.enable_fake_macos_opener_for_test();
+    let target = Resolved {
+        abs: path.clone(),
+        kind: FsKind::File,
+        line: None,
+        col: None,
+    };
+    app.open_terminal_path_for_test(&target);
+    assert!(app.fake_opened_for_test().is_empty());
+    let _ = app.render_overlay_rows_for_test(80, 24);
+    app.drive_overlay_key_for_test(winit::keyboard::Key::Character("o".into()), false, false);
+    assert_eq!(app.fake_opened_for_test(), &[vec!["open".to_owned(), path]]);
+}
+
+#[test]
+fn macos_relative_target_refuses_unverified_foreground_cwd() {
+    let mut app = build_app(b"\x1b]7;file://localhost/work\x07");
+    app.enable_fake_macos_opener_for_test();
+    app.set_local_cwd_trusted_for_test(false);
+    assert!(!app.open_terminal_uri_for_test("file:child"));
+    assert!(app.fake_opened_for_test().is_empty());
+}
+
+#[test]
+fn macos_file_confirmation_ignores_key_repeat() {
+    let mut app = build_app(b"");
+    app.enable_fake_macos_opener_for_test();
+    assert!(app.open_terminal_uri_for_test("file:///tmp/file"));
+    app.drive_overlay_key_for_test(winit::keyboard::Key::Character("o".into()), false, false);
+    assert!(
+        app.fake_opened_for_test().is_empty(),
+        "the target has not been rendered"
+    );
+    let _ = app.render_overlay_rows_for_test(80, 24);
+    app.drive_overlay_repeat_key_for_test(
+        winit::keyboard::Key::Character("o".into()),
+        false,
+        false,
+    );
+    assert!(app.fake_opened_for_test().is_empty());
+    assert!(app.overlay_open_for_test());
+    app.drive_overlay_key_for_test(winit::keyboard::Key::Character("o".into()), false, false);
+    assert_eq!(app.fake_opened_for_test().len(), 1);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_host_default_opener_requires_file_confirmation() {
+    let mut app = build_app(b"");
+    app.enable_native_fake_opener_for_test();
+    assert!(app.open_terminal_uri_for_test("file:///tmp/local"));
+    assert!(app.fake_opened_for_test().is_empty());
+    let rows = app.render_overlay_rows_for_test(80, 24).join("\n");
+    assert!(rows.contains("/tmp/local"));
+    app.drive_overlay_key_for_test(winit::keyboard::Key::Character("o".into()), false, false);
+    assert_eq!(
+        app.fake_opened_for_test(),
+        &[vec!["open".to_owned(), "/tmp/local".to_owned()]]
+    );
+}
+
+#[test]
+fn macos_explicit_open_with_selection_remains_direct() {
+    use crate::native::overlay::OverlayOutcome;
+    let mut app = build_app(b"");
+    app.enable_fake_macos_opener_for_test();
+    app.apply_overlay_outcome_for_test(OverlayOutcome::OpenWithApp(vec![
+        "custom-app".to_owned(),
+        "/tmp/file".to_owned(),
+    ]));
+    assert!(!app.overlay_open_for_test());
+    assert_eq!(
+        app.fake_opened_for_test(),
+        &[vec!["custom-app".to_owned(), "/tmp/file".to_owned()]]
+    );
+}

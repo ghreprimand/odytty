@@ -289,3 +289,40 @@ fn file_transport_rejects_a_windows_final_component_reparse_point() {
     std::fs::remove_file(&target).ok();
     std::fs::remove_dir(&fixture).ok();
 }
+
+#[test]
+fn named_reads_honour_only_whole_object_range_keys_on_every_platform() {
+    // O=/S= that name the whole file are accepted; any other range is refused
+    // with no image, the file transport keeps the file, and an admitted temp
+    // file is deleted on both paths, as it was before these keys were read.
+    let file = write_rgba("odytty-named-transport-platform-range.dat");
+    let encoded = base64(file.to_str().expect("temp path is valid UTF-8").as_bytes());
+    let mut terminal = opted_in_terminal();
+    terminal
+        .advance(format!("\x1b_Ga=T,t=f,f=32,s=2,v=2,i=7006,O=0,S=16;{encoded}\x1b\\").as_bytes());
+    assert_eq!(response(&mut terminal), "\x1b_Gi=7006;OK\x1b\\");
+    terminal.advance(format!("\x1b_Ga=T,t=f,f=32,s=2,v=2,i=7007,O=4;{encoded}\x1b\\").as_bytes());
+    assert_eq!(
+        response(&mut terminal),
+        "\x1b_Gi=7007;EINVAL:unsupported-range\x1b\\"
+    );
+    assert_eq!(terminal.visible_graphics(0).len(), 1);
+    assert!(file.exists());
+    std::fs::remove_file(&file).ok();
+
+    let temp = write_rgba("tty-graphics-protocol-odytty-named-transport-range.dat");
+    let encoded = base64(temp.to_str().expect("temp path is valid UTF-8").as_bytes());
+    terminal.advance(format!("\x1b_Ga=T,t=t,f=32,s=2,v=2,i=7008,S=15;{encoded}\x1b\\").as_bytes());
+    assert_eq!(
+        response(&mut terminal),
+        "\x1b_Gi=7008;EINVAL:unsupported-range\x1b\\"
+    );
+    assert!(!temp.exists(), "the admitted temp file is still deleted");
+
+    // An unavailable segment reports the same failure everywhere.
+    let name = format!("/odytty-named-transport-range-{}", std::process::id());
+    let encoded = base64(name.as_bytes());
+    terminal.advance(format!("\x1b_Ga=T,t=s,f=32,s=2,v=2,i=7009,S=16;{encoded}\x1b\\").as_bytes());
+    assert!(response(&mut terminal).contains("EIO:shm-failed"));
+    assert_eq!(terminal.visible_graphics(0).len(), 1);
+}

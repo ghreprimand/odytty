@@ -201,7 +201,7 @@ pub(in crate::native) fn overlay_rect(
         // Static two-line dialog; the `.max(36)` floor below gives it room and
         // the body text fits comfortably.
         OverlayMode::ConfirmClose => CONFIRM_CLOSE_WIDTH,
-        OverlayMode::RiskyPaste => RISKY_PASTE_WIDTH,
+        OverlayMode::RiskyPaste | OverlayMode::ConfirmFileOpen => RISKY_PASTE_WIDTH,
         // Static choice dialog; same fixed-width/floor treatment.
         OverlayMode::AttachChoice => ATTACH_CHOICE_WIDTH,
         // Static kill-confirmation dialog (Manage Sessions); same treatment.

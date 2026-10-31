@@ -141,7 +141,8 @@ Network-capable actions are explicit and user-initiated. The update check
 runs only after the user enables it or presses Check for updates. Ctrl+click on
 Linux/Windows or Cmd+click on macOS sends an allowlisted hyperlink to the
 platform default opener, while connection entries delegate to system `ssh`;
-links never open automatically from terminal output.
+on macOS, a local file requires a separate confirmation. Links never open
+automatically from terminal output.
 
 ## Build Direction
 
@@ -662,10 +663,14 @@ The native layer tracks the hovered `LinkId` from cursor position. On hover,
 all visible cells sharing that id have their underline attribute set in the
 render snapshot - no change to the terminal model state. On explicit Ctrl+click
 on Linux/Windows or Cmd+click on macOS, the native app calls the platform
-default opener with the URI as a direct argument after verifying its scheme
-against an allowlist (`http`, `https`, `mailto`, and `file` only for a local
+default opener after verifying its scheme against an allowlist (`http`, `https`, `mailto`, and `file` only for a local
 authority: an empty host or `localhost`, never a backslash or UNC shape). Mouse reporting does
-not add a Shift requirement. No shell interpolation occurs.
+not add a Shift requirement. On macOS, a terminal-originated local file needs
+a fresh confirmation showing its decoded effective path before the default
+opener runs. Enter and Escape cancel; Open becomes available after the entire
+escaped destination has been viewed. An unverified relative cwd is refused.
+Explicit editor and application choices and inline image viewing retain their
+existing paths. No shell interpolation occurs.
 
 Links are never followed automatically; the allowlist check and platform-opener
 call only happen on deliberate user action.
@@ -1373,8 +1378,8 @@ remain one command per prefix transaction.
 
 - OSC 8 hyperlinks: hover underline, Ctrl+click on Linux/Windows or Cmd+click on
   macOS through the platform opener, scheme allowlist
-  (`http`/`https`/`mailto`, and `file` only for a local authority), never
-  auto-opened from input
+  (`http`/`https`/`mailto`, and `file` only for a local authority), with a
+  separate macOS confirmation for local files, never auto-opened from input
 
 - Dynamic colors: OSC 10/11/12, OSC 4 palette entries, and reset/query support
 
@@ -2503,7 +2508,7 @@ reconfiguration without reapplying the theme.
 
 ### Out Of Scope
 
-- Kitty `S=`/`O=` partial-read keys
+- Kitty `S=`/`O=` partial reads (a range other than the whole object is refused)
 
 - Shaping across owner boundaries
 

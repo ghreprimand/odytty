@@ -60,6 +60,7 @@ pub(in crate::native) struct OverlayUi {
     /// this presentation-only string is the only state the viewer mode carries.
     pub(super) image_view_caption: String,
     pub(super) risky_paste: RiskyPasteDialog,
+    pub(super) file_open: Option<super::contracts::FileOpenDialog>,
     /// The pending host session-id carried by the attach-choice dialog (Phase
     /// 14). Set when the dialog opens; the "New tab"/"Replace current" arms emit
     /// it back to the App. Empty when the dialog is not open. The dialog body is
@@ -169,6 +170,7 @@ impl OverlayUi {
             profile_picker: ProfilePicker::new(),
             image_view_caption: String::new(),
             risky_paste: RiskyPasteDialog::default(),
+            file_open: None,
             attach_choice_session_id: String::new(),
             confirm_kill_session_id: String::new(),
             confirm_navigator_close: None,
@@ -345,6 +347,7 @@ impl OverlayUi {
         self.picker_return = None;
         self.builder_from_picker = false;
         self.risky_paste = RiskyPasteDialog::default();
+        self.file_open = None;
         // A dismissed dialog drops its pending payload, so no later path can
         // emit a stale session id, host, layout name or directory.
         self.attach_choice_session_id.clear();
@@ -837,6 +840,7 @@ impl OverlayUi {
             | OverlayMode::ProfilePicker
             | OverlayMode::ImageView
             | OverlayMode::RiskyPaste
+            | OverlayMode::ConfirmFileOpen
             | OverlayMode::ConfirmClose
             | OverlayMode::AttachChoice
             | OverlayMode::ConfirmKillSession
@@ -883,6 +887,7 @@ impl OverlayUi {
             | OverlayMode::ProfilePicker
             | OverlayMode::ImageView
             | OverlayMode::RiskyPaste
+            | OverlayMode::ConfirmFileOpen
             | OverlayMode::ConfirmClose
             | OverlayMode::AttachChoice
             | OverlayMode::ConfirmKillSession

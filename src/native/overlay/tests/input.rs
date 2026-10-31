@@ -1885,7 +1885,7 @@ fn every_back_titled_mode_has_a_live_title_arrow() {
     // than shipping a dead arrow (as Connections, then About, once did). The
     // exhaustive match below stops compiling when a variant is added, until
     // the list covers it.
-    const ALL_MODES: [OverlayMode; 28] = [
+    const ALL_MODES: [OverlayMode; 29] = [
         OverlayMode::Settings,
         OverlayMode::ThemePicker,
         OverlayMode::ThemeBuilder,
@@ -1914,6 +1914,7 @@ fn every_back_titled_mode_has_a_live_title_arrow() {
         OverlayMode::ConfirmOverwriteLayout,
         OverlayMode::ConfirmOpenLayout,
         OverlayMode::UpdateConsent,
+        OverlayMode::ConfirmFileOpen,
     ];
     fn position(mode: OverlayMode) -> usize {
         match mode {
@@ -1945,6 +1946,7 @@ fn every_back_titled_mode_has_a_live_title_arrow() {
             OverlayMode::ConfirmOverwriteLayout => 25,
             OverlayMode::ConfirmOpenLayout => 26,
             OverlayMode::UpdateConsent => 27,
+            OverlayMode::ConfirmFileOpen => 28,
         }
     }
     for (index, mode) in ALL_MODES.into_iter().enumerate() {
@@ -3090,4 +3092,60 @@ fn pointer_click_confirm_navigator_close_prompt_text_is_inert() {
     let outcome = overlay.handle_pointer(body_press(rect, 2, 0), rect);
     assert_eq!(outcome, OverlayOutcome::Consumed);
     assert!(overlay.is_open(), "a prompt-text click never closes");
+}
+
+#[test]
+fn file_confirmation_cancel_default_pointer_and_replacement() {
+    let mut overlay = OverlayUi::default();
+    overlay.open_confirm_file("/tmp/first".to_owned(), "/tmp/first".to_owned());
+    let signature = overlay.render_signature();
+    assert_eq!(
+        overlay.handle_input(OverlayInput::Activate),
+        OverlayOutcome::Close
+    );
+    assert!(!overlay.is_open());
+    overlay.open_confirm_file("/tmp/first".to_owned(), "/tmp/first".to_owned());
+    overlay.open_confirm_file("/tmp/second".to_owned(), "/tmp/second".to_owned());
+    assert_ne!(signature, overlay.render_signature());
+    let _ = overlay.visible_lines(36, 8);
+    assert_eq!(
+        overlay.file_open_click(2, 25),
+        OverlayOutcome::ConfirmFileOpen("/tmp/second".to_owned())
+    );
+    assert!(!overlay.is_open());
+}
+
+#[test]
+fn file_confirmation_pointer_hit_test_and_scroll_share_its_geometry() {
+    let mut overlay = OverlayUi::default();
+    overlay.open_confirm_file("/tmp/target".to_owned(), format!("/{}", "x".repeat(400)));
+    let rect = overlay_rect(&overlay, 40, 13).expect("rect");
+    let before = overlay.render_signature();
+    assert_eq!(
+        overlay.handle_input(OverlayInput::Down),
+        OverlayOutcome::Consumed
+    );
+    assert_ne!(before, overlay.render_signature());
+    assert_eq!(
+        overlay.handle_pointer(body_press(rect, 2, 25), rect),
+        OverlayOutcome::Consumed
+    );
+    overlay.handle_input(OverlayInput::Home);
+    for _ in 0..14 {
+        let _ = overlay.visible_lines(rect.body_width, rect.body_height);
+        overlay.handle_input(OverlayInput::Down);
+    }
+    let _ = overlay.visible_lines(rect.body_width, rect.body_height);
+    assert_eq!(
+        overlay.handle_pointer(body_press(rect, 2, 25), rect),
+        OverlayOutcome::ConfirmFileOpen("/tmp/target".to_owned())
+    );
+    assert!(!overlay.is_open());
+    overlay.open_confirm_file("/tmp/target".to_owned(), "/tmp/target".to_owned());
+    let rect = overlay_rect(&overlay, 40, 13).expect("rect");
+    assert_eq!(
+        overlay.handle_pointer(body_press(rect, 2, 3), rect),
+        OverlayOutcome::Close
+    );
+    assert!(!overlay.is_open());
 }

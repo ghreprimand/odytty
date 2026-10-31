@@ -438,11 +438,7 @@ impl App {
         }
         // If the open gate WOULD have fired, this is not a mis-click (the open
         // path already handled it before we were called).
-        if hyperlink_action_allowed(
-            self.modifiers,
-            self.super_key,
-            super::platform_opener::OpenerOs::host(),
-        ) {
+        if hyperlink_action_allowed(self.modifiers, self.super_key, self.terminal_opener_os()) {
             return;
         }
         if self.click_hint.note_misclick(std::time::Instant::now()) {
@@ -638,11 +634,7 @@ impl App {
     }
 
     pub(super) fn try_open_hovered_hyperlink(&mut self) -> bool {
-        if !hyperlink_action_allowed(
-            self.modifiers,
-            self.super_key,
-            super::platform_opener::OpenerOs::host(),
-        ) {
+        if !hyperlink_action_allowed(self.modifiers, self.super_key, self.terminal_opener_os()) {
             return false;
         }
         let Some(uri) = self.hovered_hyperlink_uri() else {
@@ -654,19 +646,15 @@ impl App {
 
         // Security: OdyTTY never auto-opens OSC 8 links. A URI is opened only
         // after an explicit modifier+click (Ctrl on Linux, Cmd on macOS) and
-        // scheme allowlist filtering, then passed as a single inert argv element
-        // to the platform default opener. No shell command line is constructed
+        // scheme allowlist filtering. On macOS, local files require a fresh
+        // confirmation of the decoded destination before the default opener.
+        // No shell command line is constructed
         // on any platform: Linux uses `xdg-open`, macOS `open`, and Windows
         // `explorer.exe <target>` (NOT `cmd /C start`, whose command line would
         // split an attacker-supplied URI on `&`/`%VAR%`). Routed through the
         // single argv-only spawn point shared with path opens; a failed/missing
         // opener surfaces a transient notice.
-        let argv = super::platform_opener::open_default_argv(
-            super::platform_opener::OpenerOs::host(),
-            &uri,
-        );
-        self.spawn_open_or_notice(&argv);
-        true
+        self.open_terminal_uri(&uri)
     }
 
     /// The hovered path, probed again now. The hover memo skips the
@@ -714,11 +702,7 @@ impl App {
         if !self.settings.interactive_paths {
             return false;
         }
-        if !hyperlink_action_allowed(
-            self.modifiers,
-            self.super_key,
-            super::platform_opener::OpenerOs::host(),
-        ) {
+        if !hyperlink_action_allowed(self.modifiers, self.super_key, self.terminal_opener_os()) {
             return false;
         }
         let Some(resolved) = self.revalidated_hovered_path() else {
@@ -730,9 +714,7 @@ impl App {
         {
             return true;
         }
-        let argv = self.path_open_argv_for(&resolved);
-        self.spawn_open_or_notice(&argv);
-        true
+        self.open_terminal_path(&resolved)
     }
 
     /// INTERACTIVE-URLS: modifier+click open for a bare (non-OSC-8) URL span
@@ -754,11 +736,7 @@ impl App {
         if !self.settings.interactive_urls {
             return false;
         }
-        if !hyperlink_action_allowed(
-            self.modifiers,
-            self.super_key,
-            super::platform_opener::OpenerOs::host(),
-        ) {
+        if !hyperlink_action_allowed(self.modifiers, self.super_key, self.terminal_opener_os()) {
             return false;
         }
         let Some(uri) = self.hovered_url.clone() else {
@@ -767,12 +745,7 @@ impl App {
         if !openable_hyperlink_uri(&uri) {
             return false;
         }
-        let argv = super::platform_opener::open_default_argv(
-            super::platform_opener::OpenerOs::host(),
-            &uri,
-        );
-        self.spawn_open_or_notice(&argv);
-        true
+        self.open_terminal_uri(&uri)
     }
 
     /// Build the argv vector to open a resolved path, threading the configured
@@ -788,7 +761,7 @@ impl App {
             resolved,
             &self.settings.interactive_paths_editor,
             editor_env.as_deref(),
-            super::platform_opener::OpenerOs::host(),
+            self.terminal_opener_os(),
         )
     }
 

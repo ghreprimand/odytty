@@ -56,6 +56,8 @@ pub(in crate::native) enum OverlayOutcome {
     RiskyPasteOneLine,
     /// Dismiss the risky-paste modal and discard its held text.
     RiskyPasteCancel,
+    /// Explicitly open the captured local file.
+    ConfirmFileOpen(String),
     /// Dismiss the first-run onboarding card. Like `Close`, but the App also
     /// persists a first-run marker (ensures `odytty.conf` exists) so the welcome
     /// card does not reshow on the next launch - dismissal alone otherwise
@@ -529,6 +531,8 @@ pub(in crate::native) enum OverlayMode {
     /// Suspicious-paste confirmation. Only escaped, bounded presentation data
     /// enters the overlay; original text remains in App-owned transient state.
     RiskyPaste,
+    /// Confirmation for a terminal-originated local file.
+    ConfirmFileOpen,
     /// Close-confirmation dialog. A centered, static two-line
     /// modal shown when a close is requested while a foreground job is running;
     /// Enter/Y confirms (emits [`OverlayOutcome::ForceClose`]), Esc/N cancels.
@@ -593,6 +597,14 @@ pub(in crate::native) enum OverlayMode {
     /// (the initial focus; Esc) or Enable checks. It opens only after its
     /// once-only marker is saved.
     UpdateConsent,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::native) struct FileOpenDialog {
+    pub(in crate::native) target: String,
+    pub(in crate::native) display: String,
+    pub(in crate::native) offset: usize,
+    pub(in crate::native) seen: std::cell::Cell<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

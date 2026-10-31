@@ -55,6 +55,7 @@ impl OverlayUi {
             OverlayMode::ContextMenu => return self.handle_context_menu_input(input),
             OverlayMode::ConfirmClose => return self.handle_confirm_close_input(input),
             OverlayMode::RiskyPaste => return self.handle_risky_paste_input(input),
+            OverlayMode::ConfirmFileOpen => return self.handle_file_open_input(input),
             OverlayMode::AttachChoice => return self.handle_attach_choice_input(input),
             OverlayMode::ConfirmKillSession => {
                 return self.handle_confirm_kill_session_input(input);
@@ -362,6 +363,13 @@ impl OverlayUi {
                             OverlayOutcome::Consumed
                         }
                     }
+                    OverlayMode::ConfirmFileOpen => {
+                        if button == PointerButton::Left {
+                            self.file_open_click(row_in_body, col_in_body)
+                        } else {
+                            OverlayOutcome::Consumed
+                        }
+                    }
                     OverlayMode::RiskyPaste => {
                         if button == PointerButton::Left {
                             self.risky_paste_click(row_in_body, col_in_body)
@@ -485,6 +493,7 @@ impl OverlayUi {
                     | OverlayMode::ProfilePicker
                     | OverlayMode::ImageView
                     | OverlayMode::RiskyPaste
+                    | OverlayMode::ConfirmFileOpen
                     | OverlayMode::ConfirmClose
                     | OverlayMode::AttachChoice
                     | OverlayMode::ConfirmKillSession
@@ -518,6 +527,7 @@ impl OverlayUi {
                     | OverlayMode::ProfilePicker
                     | OverlayMode::ImageView
                     | OverlayMode::RiskyPaste
+                    | OverlayMode::ConfirmFileOpen
                     | OverlayMode::ConfirmClose
                     | OverlayMode::AttachChoice
                     | OverlayMode::ConfirmKillSession
@@ -581,6 +591,14 @@ impl OverlayUi {
                             rect.body_height,
                             None,
                         );
+                    }
+                    OverlayMode::ConfirmFileOpen => {
+                        let direction = if lines < 0 {
+                            OverlayInput::Up
+                        } else {
+                            OverlayInput::Down
+                        };
+                        self.handle_file_open_input(direction);
                     }
                     // Onboarding, the close/attach dialogs, and the image viewer
                     // are static, non-scrolling cards: the wheel has nothing to
@@ -657,6 +675,7 @@ impl OverlayUi {
             | OverlayMode::ProfilePicker
             | OverlayMode::ImageView
             | OverlayMode::RiskyPaste
+            | OverlayMode::ConfirmFileOpen
             | OverlayMode::ConfirmClose
             | OverlayMode::AttachChoice
             | OverlayMode::ConfirmKillSession
@@ -692,6 +711,7 @@ impl OverlayUi {
             | OverlayMode::ProfilePicker
             | OverlayMode::ImageView
             | OverlayMode::RiskyPaste
+            | OverlayMode::ConfirmFileOpen
             | OverlayMode::ConfirmClose
             | OverlayMode::AttachChoice
             | OverlayMode::ConfirmKillSession

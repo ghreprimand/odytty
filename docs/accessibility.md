@@ -78,6 +78,13 @@ truecolor output are not remapped. Indices 0–15 resolve through the adapted
 theme palette. A per-cell output lens is future work. With a CVD mode active,
 the Theme Builder's live preview is itself adapted.
 
+## Confirming local files on macOS
+
+A terminal-originated local file opened with the system default handler first
+shows its captured destination. Up and Down or the mouse wheel scroll the
+escaped path; review the entire path before choosing Open. Enter and Escape
+cancel. A window smaller than 40 columns by 13 rows cannot confirm an open.
+
 ## Dimming and focus
 
 Two independent dimming controls help direct attention; both are off by default.

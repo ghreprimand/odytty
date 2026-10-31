@@ -824,6 +824,139 @@ mod tests {
         );
     }
 
+    /// Inputs that exercise every mapped sequence: the paste START and END
+    /// markers, marker-like bytes that are not markers (raw and inside a
+    /// paste body), an empty paste, back-to-back pastes, and raw bytes on
+    /// both sides.
+    const SPLIT_STREAMS: &[&[u8]] = &[
+        b"a\x1b[200~hello\r\nworld\x1b[201~b",
+        b"\x1b[200~x\x1b[20y\x1b[201z\x1b[201~",
+        b"\x1b[200~\x1b[200~in\x1b[201~out",
+        b"\x1b[2J\x1b[20x\x1b[200",
+        b"\x1b[200~\x1b[201~\x1b[200~two\x1b[201~\x1b",
+        b"\x1b\x1b[200~\x1b\x1b[201~\x1b[",
+    ];
+
+    /// Decode `reads` in order and fold the result into what reaches the
+    /// child: adjacent byte actions joined, `Ignore` dropped.
+    fn forwarded(reads: &[&[u8]], child_mode: bool) -> Vec<InputAction> {
+        let mut decoder = InputDecoder::default();
+        let mut out: Vec<InputAction> = Vec::new();
+        for read in reads {
+            for action in decoder.decode(read, child_mode) {
+                match (action, out.last_mut()) {
+                    (InputAction::Ignore, _) => {}
+                    (InputAction::Bytes(bytes), Some(InputAction::Bytes(last))) => {
+                        last.extend_from_slice(&bytes)
+                    }
+                    (action, _) => out.push(action),
+                }
+            }
+        }
+        // Bytes still held as a possible marker prefix are not forwarded yet,
+        // whatever the split; compare only what was delivered.
+        out
+    }
+
+    #[test]
+    fn decoder_output_is_independent_of_every_single_split_point() {
+        for child_mode in [false, true] {
+            for stream in SPLIT_STREAMS {
+                let whole = forwarded(&[stream], child_mode);
+                for at in 0..=stream.len() {
+                    let (head, tail) = stream.split_at(at);
+                    assert_eq!(
+                        forwarded(&[head, tail], child_mode),
+                        whole,
+                        "stream {stream:?} split at {at}, child mode {child_mode}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn decoder_output_is_independent_of_every_pair_of_split_points() {
+        for child_mode in [false, true] {
+            for stream in SPLIT_STREAMS {
+                let whole = forwarded(&[stream], child_mode);
+                for first in 0..=stream.len() {
+                    for second in first..=stream.len() {
+                        let reads = [&stream[..first], &stream[first..second], &stream[second..]];
+                        assert_eq!(
+                            forwarded(&reads, child_mode),
+                            whole,
+                            "stream {stream:?} split at {first} and {second}"
+                        );
+                    }
+                }
+                let bytes: Vec<&[u8]> = stream.chunks(1).collect();
+                assert_eq!(forwarded(&bytes, child_mode), whole, "{stream:?} bytewise");
+            }
+        }
+    }
+
+    #[test]
+    fn decoder_expected_output_for_the_split_streams() {
+        assert_eq!(
+            forwarded(&[SPLIT_STREAMS[0]], false),
+            vec![InputAction::Bytes(b"ahello\r\nworldb".to_vec())]
+        );
+        assert_eq!(
+            forwarded(&[SPLIT_STREAMS[1]], false),
+            vec![InputAction::Bytes(b"x\x1b[20y\x1b[201z".to_vec())]
+        );
+        assert_eq!(
+            forwarded(&[SPLIT_STREAMS[2]], false),
+            vec![InputAction::Bytes(b"\x1b[200~inout".to_vec())]
+        );
+        // A trailing START prefix is held until the next read decides it.
+        assert_eq!(
+            forwarded(&[SPLIT_STREAMS[3]], false),
+            vec![InputAction::Bytes(b"\x1b[2J\x1b[20x".to_vec())]
+        );
+    }
+
+    #[test]
+    fn quit_byte_is_honoured_at_every_split_point() {
+        // Ctrl+Q ends the session: the input loop returns on the first quit
+        // action, so later actions and reads are never acted on. Raw bytes
+        // that share the quit byte's read are not forwarded, so how much
+        // input before it reaches the child depends on read boundaries; the
+        // quit itself, and that nothing after it is sent, do not.
+        let stream: &[u8] = b"ab\x1b[200~p\x1b[201~c\x11de";
+        for child_mode in [false, true] {
+            let before: &[u8] = if child_mode {
+                b"ab\x1b[200~p\x1b[201~c"
+            } else {
+                b"abpc"
+            };
+            for at in 0..=stream.len() {
+                let (head, tail) = stream.split_at(at);
+                let mut decoder = InputDecoder::default();
+                let mut sent = Vec::new();
+                let mut quit = false;
+                'reads: for read in [head, tail] {
+                    for action in decoder.decode(read, child_mode) {
+                        match action {
+                            InputAction::Bytes(bytes) => sent.extend_from_slice(&bytes),
+                            InputAction::Quit => {
+                                quit = true;
+                                break 'reads;
+                            }
+                            InputAction::PasteRejected | InputAction::Ignore => {}
+                        }
+                    }
+                }
+                assert!(quit, "no quit when split at {at}, child mode {child_mode}");
+                assert!(
+                    before.starts_with(&sent),
+                    "split at {at}, child mode {child_mode}: sent {sent:?}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn raw_mode_guard_restores_terminal_modes() -> Result<()> {
         let (_master, slave) = test_pty_pair()?;

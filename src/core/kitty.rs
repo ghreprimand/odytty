@@ -68,6 +68,12 @@ pub(super) struct ControlData {
     /// exactly as it does for `image_id`.
     pub(super) image_number: Option<u32>,
     pub(super) placement_id: Option<u32>,
+    /// Named-object read offset (`O=`) and size (`S=`). The outer `Option`
+    /// records whether the key was sent and the inner one whether its value
+    /// parsed. Only a whole-object read is honoured; see [`check_whole_read`].
+    /// Direct transmissions ignore both keys, as before.
+    pub(super) data_offset: Option<Option<u64>>,
+    pub(super) data_size: Option<Option<u64>>,
     /// Payload compression (`o=`). The protocol defines exactly one value,
     /// `z` (RFC 1950 zlib). Any other value is refused rather than ignored: a
     /// payload compressed with a scheme this terminal cannot read would
@@ -201,6 +207,10 @@ pub(super) enum KittyError {
     InvalidPayload,
     PayloadTooLarge,
     StoreRejected,
+    /// `O=`/`S=` asked a named transport for anything other than the whole
+    /// object. Partial reads are not implemented, so the command is refused
+    /// rather than shown with the whole object's content.
+    UnsupportedRange,
     /// The image or frame an animation command addresses does not exist.
     FrameNotFound,
     /// A frame rectangle falls outside the image canvas, or the payload length
@@ -228,6 +238,7 @@ impl KittyError {
             KittyError::UnsupportedCompression => "EINVAL:unsupported-compression",
             KittyError::CompressedPayloadRejected => "EINVAL:compressed-payload",
             KittyError::IdAndNumber => "EINVAL:id-and-number",
+            KittyError::UnsupportedRange => "EINVAL:unsupported-range",
             KittyError::MissingDimensions => "missing-dimensions",
             KittyError::DimensionMismatch => "dimension-mismatch",
             KittyError::InvalidPayload => "invalid-payload",
@@ -742,6 +753,34 @@ fn resolve_transport_bytes(
     Ok(bytes)
 }
 
+/// The size a named-transport read must cover, after checking that `O=`/`S=`
+/// name the whole object. A nonzero or unparsable offset, or an unparsable
+/// size, is [`KittyError::UnsupportedRange`]. `S=0` means "the whole object",
+/// as an absent `S=` does. Every named medium (`t=f`, `t=t`, `t=s`) goes
+/// through this check; direct data (`t=d`) never reads it.
+fn check_whole_read(control: &ControlData) -> Result<Option<u64>, KittyError> {
+    match control.data_offset {
+        None | Some(Some(0)) => {}
+        Some(_) => return Err(KittyError::UnsupportedRange),
+    }
+    match control.data_size {
+        None | Some(Some(0)) => Ok(None),
+        Some(Some(size)) => Ok(Some(size)),
+        Some(None) => Err(KittyError::UnsupportedRange),
+    }
+}
+
+/// A file read whole must be exactly the size `S=` declared, when it declared
+/// one.
+fn ensure_declared_file_size(declared: Option<u64>, data: &[u8]) -> Result<(), KittyError> {
+    match declared {
+        Some(size) if u64::try_from(data.len()).ok() != Some(size) => {
+            Err(KittyError::UnsupportedRange)
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Read the bytes the transmission medium (`t=`) carries, before any
 /// compression or format interpretation is applied.
 fn read_transport_medium(
@@ -761,10 +800,14 @@ fn read_transport_medium(
                     "EPERM:named-transport-disabled",
                 ));
             }
-            // File: payload is base64-encoded file path; read from fs.
+            // File: payload is base64-encoded file path; read from fs. A
+            // range other than the whole file is refused before the read.
+            let declared = check_whole_read(control)?;
             let path_bytes = decode_base64(payload, 4096)?;
-            kitty_transport::read_file_transport(&path_bytes, max_decoded)
-                .map_err(|e| KittyError::TransportFailed(e.kitty_message()))
+            let data = kitty_transport::read_file_transport(&path_bytes, max_decoded)
+                .map_err(|e| KittyError::TransportFailed(e.kitty_message()))?;
+            ensure_declared_file_size(declared, &data)?;
+            Ok(data)
         }
         't' => {
             if !named_transports_enabled {
@@ -772,10 +815,15 @@ fn read_transport_medium(
                     "EPERM:named-transport-disabled",
                 ));
             }
-            // Temp file: like 'f' but delete after read.
+            // Temp file: like 'f' but delete after read. The range is checked
+            // only after the read, so an admitted temp file is deleted whether
+            // or not the range is accepted, exactly as when `O=`/`S=` were
+            // ignored.
             let path_bytes = decode_base64(payload, 4096)?;
-            kitty_transport::read_temp_transport(&path_bytes, max_decoded)
-                .map_err(|e| KittyError::TransportFailed(e.kitty_message()))
+            let data = kitty_transport::read_temp_transport(&path_bytes, max_decoded)
+                .map_err(|e| KittyError::TransportFailed(e.kitty_message()))?;
+            ensure_declared_file_size(check_whole_read(control)?, &data)?;
+            Ok(data)
         }
         's' => {
             if !named_transports_enabled {
@@ -789,14 +837,27 @@ fn read_transport_medium(
             // rounded up to a whole page and can exceed the decode cap even
             // when the image fits. Other payloads read the whole object, and
             // their page padding is handled in `resolve_transport_bytes`.
+            // A range other than the whole segment is refused before the
+            // read, so the name is kept, as for any refused object. Off Unix
+            // the medium is unsupported whatever keys it carries.
+            let declared = if cfg!(unix) {
+                check_whole_read(control)?
+            } else {
+                None
+            };
             let name_bytes = decode_base64(payload, 4096)?;
             let wanted = control
                 .compression
                 .is_none()
                 .then(|| expected_raw_payload_len(control))
                 .flatten();
-            kitty_transport::read_shm_transport(&name_bytes, max_decoded, wanted)
-                .map_err(|e| KittyError::TransportFailed(e.kitty_message()))
+            kitty_transport::read_shm_transport_declared(&name_bytes, max_decoded, wanted, declared)
+                .map_err(|e| match e {
+                    kitty_transport::TransportError::RangeUnsupported => {
+                        KittyError::UnsupportedRange
+                    }
+                    e => KittyError::TransportFailed(e.kitty_message()),
+                })
         }
         _ => Err(KittyError::UnsupportedTransmission),
     }
@@ -1466,6 +1527,8 @@ fn parse_control(control: &[u8]) -> Result<ControlData, KittyError> {
             "m" => parsed.more_chunks = strict(parse_u32(value))? != 0,
             "i" => parsed.image_id = Some(strict(parse_u32(value))?),
             "I" => parsed.image_number = Some(strict(parse_u32(value))?),
+            "O" => parsed.data_offset = Some(value.parse().ok()),
+            "S" => parsed.data_size = Some(value.parse().ok()),
             "o" => parsed.compression = Some(strict(parse_char(value))?),
             "p" => parsed.placement_id = Some(strict(parse_u32(value))?),
             "s" => parsed.width = Some(strict(parse_u32(value))?),

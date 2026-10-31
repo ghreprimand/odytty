@@ -254,8 +254,9 @@ attacker-chosen bytes to process execution.
 - **Attacker control:** the full URI, the link identifier, the displayed text,
   and the number of distinct links. Displayed text and destination need not
   agree, so the visible label is not evidence of the target.
-- **Trust assumption:** the user's explicit modified click is the consent
-  gesture. Nothing else opens a link.
+- **Trust assumption:** the user's explicit modified click selects the action.
+  A macOS default open of a terminal-originated local file also needs a fresh
+  confirmation. Nothing opens a link automatically.
 - **Current default:** links are recorded and underlined on hover, and open only
   on an explicit modified click - Ctrl and click on Linux and Windows, Command
   and click on macOS. There is no plain-click open, no hover-open, and no
@@ -290,13 +291,11 @@ attacker-chosen bytes to process execution.
 - **Planned fuzz target:** a URI-shaped target over scheme parsing plus argv
   construction, asserting that no generated input produces a shell
   metacharacter-sensitive command line on any platform branch.
-- **Residual risk:** `file:` is on the allowlist, so a modified click can open a
-  local path chosen by terminal output through the platform default handler.
-  This is the documented behavior - it is what makes clickable paths useful -
-  but it means the consent gesture is the only barrier between hostile output
-  and the platform's file-type handler. Displayed text can misrepresent the
-  destination; the model relies on the hover treatment to disclose the real
-  target.
+- **Residual risk:** A confirmed local file can execute an application or
+  script through its system handler. On macOS the dialog presents the captured
+  decoded path with invisible and non-ASCII characters escaped; it cannot
+  establish that the file or its handler is safe. Linux and Windows retain the
+  existing modified-click behavior.
 
 ### B4 - Inline graphics payloads (direct transport)
 
