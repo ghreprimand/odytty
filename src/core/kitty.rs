@@ -954,7 +954,7 @@ fn process_display_command(
     cell_metrics: CellMetrics,
 ) -> Result<KittyOutcome, KittyError> {
     let stored_id = match (
-        command.control.image_id,
+        command.control.addressed_image_id(),
         command.control.addressed_image_number(),
     ) {
         (Some(protocol_id), _) => graphics.find_by_protocol_id(protocol_id),
@@ -1056,13 +1056,13 @@ fn place_image(
     // raw `i=` control field. When the client addressed the image only by
     // number (`I=`), the terminal allocated the id and echoed it; a later
     // `a=d,d=i,i=<that id>` must match this placement. Falls back to
-    // `control.image_id` when the store has no protocol id (e.g. an id-only
+    // the nonzero control id when the store has no protocol id (e.g. an id-only
     // client command against an image without one).
     let effective_image_id = graphics
         .store()
         .get(stored_id)
         .and_then(|image| image.protocol_id)
-        .or(control.image_id);
+        .or(control.addressed_image_id());
     let request = PlacementRequest::new(
         stored_id,
         GraphicsProtocol::Kitty,
@@ -1120,8 +1120,7 @@ fn place_virtual_image(
         .store()
         .get(stored_id)
         .and_then(|image| image.protocol_id)
-        .or(control.image_id)
-        .filter(|id| *id != 0)
+        .or(control.addressed_image_id())
     else {
         return false;
     };
@@ -1158,11 +1157,15 @@ fn process_delete_command(
         'a' => graphics.delete_all_placements(),
         'A' => graphics.delete_all_placements_and_free(),
         'i' => {
-            let id = control.image_id.ok_or(KittyError::MalformedControl)?;
+            let id = control
+                .addressed_image_id()
+                .ok_or(KittyError::MalformedControl)?;
             graphics.delete_by_image_id(id, control.placement_id);
         }
         'I' => {
-            let id = control.image_id.ok_or(KittyError::MalformedControl)?;
+            let id = control
+                .addressed_image_id()
+                .ok_or(KittyError::MalformedControl)?;
             graphics.delete_by_image_id_and_free(id, control.placement_id);
         }
         // Image numbers (`I=`) address only the newest stored image carrying

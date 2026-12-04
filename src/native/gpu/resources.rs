@@ -487,6 +487,9 @@ pub(in crate::native) struct GpuState {
     /// Fonts used to populate the atlas dynamic region for regular and styled
     /// glyphs. Missing style faces intentionally fall back to the regular font.
     pub(super) fonts: StyleFonts,
+    /// Family name read from the loaded regular face (not the requested
+    /// family), kept in step with `fonts` for the external font query.
+    pub(super) loaded_family: Option<String>,
     // The three fields below back the live HiDPI rescale seam. `ScaleFactorChanged`
     // updates `scale`, derives a new physical atlas size from `font_size_px`, and
     // keeps `physical_px` idempotent across repeated events.
@@ -1225,6 +1228,7 @@ impl GpuState {
             emoji_rasterizer,
             ligature_shaper,
             complex_shaper,
+            loaded_family: fonts.regular_font().family_name(),
             fonts,
             font_size_px: options.font_size_px,
             scale,
@@ -1535,6 +1539,12 @@ impl GpuState {
         true
     }
 
+    /// The loaded primary face's family and the live logical font size in
+    /// pixels (including zoom), or `None` when the face carries no usable name.
+    pub(in crate::native) fn font_report(&self) -> Option<(String, f32)> {
+        Some((self.loaded_family.clone()?, self.font_size_px))
+    }
+
     pub(in crate::native) fn apply_text_options(
         &mut self,
         options: &NativeOptions,
@@ -1617,6 +1627,7 @@ impl GpuState {
         if let Some(fonts) = next_fonts {
             // A freshly loaded face set carries no alternate zero yet; the
             // block below applies the live control to it.
+            self.loaded_family = fonts.regular_font().family_name();
             self.fonts = fonts;
             self.font_zero = false;
             self.font_path = options.font_path.clone();

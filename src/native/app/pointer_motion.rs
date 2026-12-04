@@ -108,6 +108,7 @@ impl App {
         self.observe_osc52_window_focus();
         self.note_ime_input_transition();
         self.focused = focused;
+        self.sync_font_report();
         if focused {
             // B3 focus-transfer exclusion (#11167 class): the click that
             // activates the window must never fire a button. Arm the marker;

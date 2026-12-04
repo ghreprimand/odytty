@@ -187,6 +187,20 @@ where
     T: Send + 'static,
     F: FnOnce(UnixStream) -> T + Send + 'static,
 {
+    spawn_resolved_fake_host_hello(id, HostHello::accepted(), snapshot, script)
+}
+
+/// [`spawn_resolved_fake_host`] answering with an explicit accepted hello.
+fn spawn_resolved_fake_host_hello<T, F>(
+    id: &str,
+    hello: HostHello,
+    snapshot: Vec<u8>,
+    script: F,
+) -> (RuntimeDir, JoinHandle<T>)
+where
+    T: Send + 'static,
+    F: FnOnce(UnixStream) -> T + Send + 'static,
+{
     let base = unique_runtime_dir();
     let runtime_dir = runtime_dir_path(base.path());
     std::fs::create_dir_all(&runtime_dir).expect("create runtime dir");
@@ -197,7 +211,7 @@ where
     let handle = std::thread::spawn(move || {
         let mut stream = accept_within(&listener, FAKE_HOST_DEADLINE);
         let _hello = read_client_hello(&mut stream).expect("read client hello");
-        write_host_hello(&mut stream, &HostHello::accepted()).expect("write host hello");
+        write_host_hello(&mut stream, &hello).expect("write host hello");
         write_host_frame(&mut stream, &HostFrame::Snapshot(snapshot)).expect("write snapshot");
         script(stream)
     });
@@ -260,6 +274,7 @@ fn budgeted_client(stream: UnixStream, detached: bool, budget: Duration) -> Atta
         },
         poisoned: false,
         write_budget: budget,
+        font_ext: false,
     }
 }
 
@@ -1892,4 +1907,154 @@ fn attached_cr_pastes_wait_for_confirmation_and_cancel_sends_no_input() {
             .collect();
         assert_eq!(input, [b"alpha\rbeta".to_vec()]);
     }
+}
+
+fn font_report_frame(focused: bool, size_millipx: u32, family: &str) -> ClientFrame {
+    ClientFrame::FontReport {
+        focused,
+        size_millipx,
+        family: family.to_owned(),
+    }
+}
+
+#[test]
+fn a_font_report_reaches_only_a_host_that_advertised_the_extension() {
+    for (hello, expected) in [
+        (
+            HostHello::accepted_with_font_report(),
+            vec![
+                font_report_frame(true, 20_000, "Victor Mono"),
+                ClientFrame::Detach,
+            ],
+        ),
+        // An older host would drop the client on the unknown frame kind, so
+        // nothing is sent and the call is a successful no-op.
+        (HostHello::accepted(), vec![ClientFrame::Detach]),
+    ] {
+        let id = "font-neg";
+        let (base, host) = spawn_resolved_fake_host_hello(
+            id,
+            hello,
+            snapshot_bytes(&sample_host_terminal()),
+            collect_until_detach,
+        );
+        let socket = resolve_session_socket(Some(base.path()), id).expect("socket");
+        let (mut client, _reader, _terminal) =
+            AttachClient::connect_with(&socket, id, test_caps(), test_deadline()).expect("attach");
+        client
+            .send_font_report(true, "Victor Mono", 20.0)
+            .expect("report");
+        client.detach().expect("detach");
+        assert_eq!(join_within(host, "fake host"), expected);
+    }
+}
+
+#[test]
+fn an_out_of_bounds_font_report_is_refused_without_poisoning_the_stream() {
+    let id = "font-bounds";
+    let (base, host) = spawn_resolved_fake_host_hello(
+        id,
+        HostHello::accepted_with_font_report(),
+        snapshot_bytes(&sample_host_terminal()),
+        collect_until_detach,
+    );
+    let socket = resolve_session_socket(Some(base.path()), id).expect("socket");
+    let (mut client, _reader, _terminal) =
+        AttachClient::connect_with(&socket, id, test_caps(), test_deadline()).expect("attach");
+    for (family, size) in [
+        ("", 20.0),
+        ("bad\u{1b}name", 20.0),
+        ("Victor Mono", 0.0),
+        ("Victor Mono", f32::NAN),
+        ("Victor Mono", f32::INFINITY),
+        ("Victor Mono", -5.0),
+        ("Victor Mono", 5000.0),
+    ] {
+        assert!(
+            client.send_font_report(true, family, size).is_err(),
+            "{family:?} {size}"
+        );
+    }
+    client.resize(90, 30).expect("the stream is still usable");
+    client.detach().expect("detach");
+    assert_eq!(
+        join_within(host, "fake host"),
+        vec![
+            ClientFrame::Resize {
+                columns: 90,
+                rows: 30
+            },
+            ClientFrame::Detach
+        ]
+    );
+}
+
+#[test]
+fn an_attached_window_publishes_its_font_and_focus_once_per_change() {
+    let id = "font-app";
+    let host_terminal = Terminal::new(80, 24);
+    let (base, host) = spawn_resolved_fake_host_hello(
+        id,
+        HostHello::accepted_with_font_report(),
+        snapshot_bytes(&host_terminal),
+        collect_until_detach,
+    );
+    let mut app = build_attach_app(Dimensions::new(80, 24));
+    let (tx, _rx) = mpsc::channel();
+    app.attach_session_with_sink_for_test(Some(base.path()), id, ChannelSink(tx))
+        .expect("attach presents the hosted tab");
+    let report = |size| Some(("Victor Mono".to_owned(), size));
+
+    app.on_window_focus_changed_for_test(true);
+    app.sync_font_report_with(report(20_000));
+    // Unchanged: nothing more is sent, whatever number of ticks pass.
+    app.sync_font_report_with(report(20_000));
+    app.sync_font_report_with(report(20_000));
+    // Live zoom changes the size.
+    app.sync_font_report_with(report(24_000));
+    // Focus loss alone is reported so the host retains this view as owner.
+    app.on_window_focus_changed_for_test(false);
+    app.sync_font_report_with(report(24_000));
+    // No trustworthy face: nothing is invented.
+    app.sync_font_report_with(None);
+    app.close_all_sessions_for_test();
+
+    let frames: Vec<ClientFrame> = join_within(host, "fake host")
+        .into_iter()
+        .filter(|frame| matches!(frame, ClientFrame::FontReport { .. } | ClientFrame::Detach))
+        .collect();
+    assert_eq!(
+        frames,
+        vec![
+            font_report_frame(true, 20_000, "Victor Mono"),
+            font_report_frame(true, 24_000, "Victor Mono"),
+            font_report_frame(false, 24_000, "Victor Mono"),
+            ClientFrame::Detach,
+        ]
+    );
+}
+
+#[test]
+fn a_local_window_answers_the_font_query_from_its_live_font() {
+    const QUERY: &[u8] =
+        b"\x1bP+q6f64797474792d666f6e742d66616d696c79;6f64797474792d666f6e742d73697a652d7078\x1b\\";
+    let (mut app, terminal) = crate::native::test_support::headless_app_for_test();
+    let ask = |terminal: &Arc<Mutex<Terminal>>| {
+        let mut terminal = terminal.lock().expect("terminal");
+        terminal.advance(QUERY);
+        String::from_utf8(terminal.take_host_output()).expect("ascii reply")
+    };
+    // No loaded face: unsupported rather than a fabricated default.
+    app.sync_font_report_with(None);
+    assert_eq!(ask(&terminal), "\x1bP0+r\x1b\\\x1bP0+r\x1b\\");
+    app.sync_font_report_with(Some(("Victor Mono".to_owned(), 20_000)));
+    let reply = ask(&terminal);
+    assert!(reply.contains("=566963746f72204d6f6e6f"), "{reply}");
+    assert!(reply.contains("=3230"), "{reply}");
+    // Zoom replaces the size in place.
+    app.sync_font_report_with(Some(("Victor Mono".to_owned(), 24_000)));
+    assert!(ask(&terminal).contains("=3234"));
+    // Losing the face clears the answer again.
+    app.sync_font_report_with(None);
+    assert_eq!(ask(&terminal), "\x1bP0+r\x1b\\\x1bP0+r\x1b\\");
 }

@@ -15,6 +15,19 @@ pub const MAX_FRAME_LEN: usize = 64 * 1024 * 1024;
 /// the host-wide 64 MiB frame ceiling per message.
 pub const MAX_CLIENT_INPUT_LEN: usize = 8 * 1024 * 1024;
 
+/// Accepted-hello message a host sends to advertise the optional font-report
+/// extension. Clients that predate it ignore an accepted hello's message, and
+/// a client sends [`ClientFrame::FontReport`] only after seeing exactly this
+/// token, so a host that does not know the frame is never sent it.
+pub const FONT_REPORT_CAPABILITY: &str = "odytty-ext font-report-1";
+
+/// Longest family name a font report may carry, in bytes.
+pub const MAX_FONT_REPORT_FAMILY: usize = 256;
+/// Smallest and largest logical font size a report may carry, in thousandths
+/// of a pixel.
+pub const MIN_FONT_REPORT_MILLIPX: u32 = 1_000;
+pub const MAX_FONT_REPORT_MILLIPX: u32 = 4_096_000;
+
 /// A live detached session as surfaced to the attach overlay and the `list`
 /// CLI. This is a **pure data type** with no platform dependency, so it lives in
 /// `protocol` (always compiled) rather than in `registry` (Unix-only): the
@@ -149,6 +162,19 @@ impl HostHello {
             snapshot_protocol_version: SNAPSHOT_PROTOCOL_VERSION,
             message: String::new(),
         }
+    }
+
+    /// An accepted hello advertising the optional font-report extension.
+    pub fn accepted_with_font_report() -> Self {
+        Self {
+            message: FONT_REPORT_CAPABILITY.to_owned(),
+            ..Self::accepted()
+        }
+    }
+
+    /// Whether this accepted hello advertises exactly the font-report token.
+    pub fn advertises_font_report(&self) -> bool {
+        self.status == HelloStatus::Accepted && self.message == FONT_REPORT_CAPABILITY
     }
 
     pub fn rejected(message: impl Into<String>) -> Self {
@@ -286,6 +312,16 @@ pub enum ClientFrame {
     /// as [`ProtocolError::InvalidFrameKind`] and drops the client without dying -
     /// acceptable degradation; the idle timeout still reaps it.
     Shutdown,
+    /// Optional extension (kind 105): the view's loaded primary family and
+    /// logical font size in thousandths of a pixel, and whether the view has
+    /// input focus. Sent only to a host that advertised
+    /// [`FONT_REPORT_CAPABILITY`]; an older host would drop the client on the
+    /// unknown kind.
+    FontReport {
+        focused: bool,
+        size_millipx: u32,
+        family: String,
+    },
 }
 
 pub fn write_host_frame(writer: &mut impl Write, frame: &HostFrame) -> Result<(), ProtocolError> {
@@ -383,7 +419,33 @@ pub fn write_client_frame(
         }
         ClientFrame::Detach => write_frame(writer, 103, &[]),
         ClientFrame::Shutdown => write_frame(writer, 104, &[]),
+        ClientFrame::FontReport {
+            focused,
+            size_millipx,
+            family,
+        } => {
+            validate_font_report(family, *size_millipx)?;
+            let mut payload = Vec::with_capacity(7 + family.len());
+            payload.push(u8::from(*focused));
+            payload.extend_from_slice(&size_millipx.to_be_bytes());
+            payload.extend_from_slice(&(family.len() as u16).to_be_bytes());
+            payload.extend_from_slice(family.as_bytes());
+            write_frame(writer, 105, &payload)
+        }
     }
+}
+
+/// Whether a font report is within the wire bounds: a non-empty control-free
+/// family up to [`MAX_FONT_REPORT_FAMILY`] bytes and a size in range.
+pub fn validate_font_report(family: &str, size_millipx: u32) -> Result<(), ProtocolError> {
+    if family.is_empty()
+        || family.len() > MAX_FONT_REPORT_FAMILY
+        || family.chars().any(char::is_control)
+        || !(MIN_FONT_REPORT_MILLIPX..=MAX_FONT_REPORT_MILLIPX).contains(&size_millipx)
+    {
+        return Err(ProtocolError::InvalidPayload("font report"));
+    }
+    Ok(())
 }
 
 /// Write one `Input` frame straight from a borrowed payload. The length is
@@ -419,6 +481,13 @@ fn validate_client_frame_len(kind: u8, len: usize) -> Result<(), ProtocolError> 
         }
         102 => 8,
         103 | 104 => 0,
+        105 => {
+            // flags + size + family length, then at most the family bytes.
+            if (7..=7 + MAX_FONT_REPORT_FAMILY).contains(&len) {
+                return Ok(());
+            }
+            return Err(ProtocolError::InvalidPayload("font report"));
+        }
         value => return Err(ProtocolError::InvalidFrameKind(value)),
     };
     if len == expected {
@@ -450,8 +519,33 @@ fn decode_client_frame(kind: u8, payload: Vec<u8>) -> Result<ClientFrame, Protoc
         103 => Err(ProtocolError::InvalidPayload("detach")),
         104 if payload.is_empty() => Ok(ClientFrame::Shutdown),
         104 => Err(ProtocolError::InvalidPayload("shutdown")),
+        105 => decode_font_report(&payload),
         value => Err(ProtocolError::InvalidFrameKind(value)),
     }
+}
+
+fn decode_font_report(payload: &[u8]) -> Result<ClientFrame, ProtocolError> {
+    const BAD: ProtocolError = ProtocolError::InvalidPayload("font report");
+    if payload.len() < 7 {
+        return Err(BAD);
+    }
+    let focused = match payload[0] {
+        0 => false,
+        1 => true,
+        _ => return Err(BAD),
+    };
+    let size_millipx = u32::from_be_bytes(payload[1..5].try_into().expect("len checked"));
+    let family_len = u16::from_be_bytes(payload[5..7].try_into().expect("len checked")) as usize;
+    if payload.len() != 7 + family_len {
+        return Err(BAD);
+    }
+    let family = std::str::from_utf8(&payload[7..]).map_err(|_| BAD)?;
+    validate_font_report(family, size_millipx)?;
+    Ok(ClientFrame::FontReport {
+        focused,
+        size_millipx,
+        family: family.to_owned(),
+    })
 }
 
 fn read_magic(reader: &mut impl Read) -> Result<(), ProtocolError> {

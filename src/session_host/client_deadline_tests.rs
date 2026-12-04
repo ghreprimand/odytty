@@ -44,6 +44,7 @@ fn pair() -> (SessionHostClient, UnixStream) {
             stream,
             frame_reader: HostFrameReader::default(),
             poisoned: false,
+            font_ext: false,
         },
         peer,
     )

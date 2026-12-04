@@ -461,6 +461,31 @@ mod tests {
     }
 
     #[test]
+    fn the_reported_family_is_the_loaded_face_not_the_requested_one() {
+        // An explicit file wins over the configured family name.
+        let explicit = StyleFonts::load_from_dirs(
+            Some(&bundled_regular_path()),
+            true,
+            "Requested But Not Loaded",
+            "",
+            &[],
+        )
+        .expect("explicit file loads");
+        assert_eq!(
+            explicit.regular_font().family_name().as_deref(),
+            Some("JetBrains Mono")
+        );
+        // An unresolvable family falls back to the bundled face, and that face
+        // is what is reported.
+        let fallback = StyleFonts::load_from_dirs(None, false, "No Such Family", "", &[])
+            .expect("fallback loads");
+        assert_eq!(
+            fallback.regular_font().family_name().as_deref(),
+            Some(text::BUNDLED_FONT_FAMILY)
+        );
+    }
+
+    #[test]
     fn an_explicit_font_file_supplies_every_style_without_family_discovery() {
         // The configured family is installed with Regular and Bold faces, and
         // a weight is set; an explicit file must still be the only face used.

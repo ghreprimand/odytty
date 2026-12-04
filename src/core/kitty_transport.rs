@@ -775,7 +775,7 @@ fn read_shm_fd_declared(
     let object_size = shm_object_size(fd)?;
     let read_len = shm_read_len(object_size, wanted, cap)?;
     if let Some(declared) = declared
-        && !shm_declared_size_matches(declared, object_size, read_len, page_size())
+        && !shm_declared_size_matches(declared, object_size, read_len)
     {
         return Err(TransportError::RangeUnsupported);
     }
@@ -784,34 +784,18 @@ fn read_shm_fd_declared(
 
 /// Whether `S=declared` names the whole shared-memory read: the object's full
 /// size, or exactly the `read_len` bytes an uncompressed raw payload is read
-/// at. On macOS the reported object size is the payload rounded up to a
-/// whole page, so a declared size whose page round-up is the object size also
-/// names the whole object; the read and its page-padding handling are then
-/// unchanged. Any other size would be a partial read, which is not honoured.
+/// at. macOS reports a page-rounded object size. Rounding a declared size to
+/// the same page boundary does not establish an exact match.
 #[cfg(unix)]
 pub(super) fn shm_declared_size_matches(
     declared: u64,
     object_size: usize,
     read_len: usize,
-    page_size: usize,
 ) -> bool {
     let Ok(declared) = usize::try_from(declared) else {
         return false;
     };
-    if declared == object_size || declared == read_len {
-        return true;
-    }
-    cfg!(target_os = "macos")
-        && page_size > 0
-        && declared < object_size
-        && declared.div_ceil(page_size).saturating_mul(page_size) == object_size
-}
-
-#[cfg(unix)]
-fn page_size() -> usize {
-    // SAFETY: sysconf has no memory-safety preconditions.
-    let size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
-    usize::try_from(size).unwrap_or(0)
+    declared == object_size || declared == read_len
 }
 
 /// How many bytes to read from a shared-memory object of `object_size` bytes.

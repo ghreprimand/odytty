@@ -24,6 +24,9 @@ pub(crate) struct Reservation {
     /// The cache epoch when the slot was reserved. A result is recorded only
     /// if it is still current.
     pub(crate) epoch: u64,
+    /// The in-flight marker this reservation wrote, so [`settle`] releases only
+    /// its own marker.
+    pub(crate) marker: u64,
 }
 
 /// Reserve a request slot, or say why not.
@@ -56,7 +59,25 @@ pub(crate) fn reserve(
         trigger,
         auto_on: enabled,
         epoch: state.epoch,
+        marker: state.in_flight_until,
     })
+}
+
+/// Release the in-flight marker of a reservation whose request ended without a
+/// recorded result (the gate refused it, or it was revoked in flight). The
+/// slot stays spent and the failure ladder is untouched; only the marker that
+/// would otherwise block every check for [`policy::IN_FLIGHT_SECS`] is
+/// cleared. A marker written by a later reservation is left alone. Best
+/// effort: when the state cannot be locked the marker simply expires.
+pub(crate) fn settle(store: &StateStore, reservation: &Reservation) -> Result<bool, StateError> {
+    let guard = store.lock()?;
+    let mut state = guard.load()?.state;
+    if state.in_flight_until == 0 || state.in_flight_until != reservation.marker {
+        return Ok(false);
+    }
+    state.in_flight_until = 0;
+    guard.save(&state)?;
+    Ok(true)
 }
 
 /// Record a finished request in a second short transaction.
@@ -66,8 +87,9 @@ pub(crate) fn reserve(
 /// permit's revocation check). A second, durable check follows it: the cache
 /// epoch on disk must still be the one the reservation was made in, which is
 /// how a result that outlived a revoke (possibly in another process) is
-/// rejected after the cache was cleared. When either says no, the state is left
-/// exactly as the reservation left it and `Ok(false)` is returned. This is the
+/// rejected after the cache was cleared. When either says no, nothing is
+/// recorded and `Ok(false)` is returned; the caller then releases the
+/// reservation's in-flight marker with [`settle`]. This is the
 /// result-acceptance point on disk: a revoke that lands after it cannot undo
 /// the write (the file system cannot be made atomic with a nonblocking
 /// revoke), so the display side revalidates at every read and the revoke's

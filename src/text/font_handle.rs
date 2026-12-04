@@ -183,6 +183,23 @@ impl FontHandle {
             .expect("font bytes validated at construction")
     }
 
+    /// The loaded face's family, if present in its OpenType name table.
+    pub fn family_name(&self) -> Option<String> {
+        use skrifa::MetadataProvider;
+        use skrifa::string::StringId;
+        let font = self.font_ref();
+        for id in [StringId::TYPOGRAPHIC_FAMILY_NAME, StringId::FAMILY_NAME] {
+            for entry in font.localized_strings(id) {
+                let name: String = entry.chars().take(257).collect();
+                let name = name.trim();
+                if !name.is_empty() && name.len() <= 256 && !name.chars().any(char::is_control) {
+                    return Some(name.to_owned());
+                }
+            }
+        }
+        None
+    }
+
     /// The glyph id `ch` maps to, or `GlyphId(0)` (`.notdef`) when the face does
     /// not cover it, matching `ab_glyph::Font::glyph_id`.
     ///

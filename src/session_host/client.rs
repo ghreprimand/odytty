@@ -22,6 +22,8 @@ pub struct SessionHostClient {
     /// caller's retry resumes it instead of desyncing on leftover payload bytes.
     frame_reader: HostFrameReader,
     poisoned: bool,
+    /// Whether the host advertised the optional font-report extension.
+    font_ext: bool,
 }
 
 impl SessionHostClient {
@@ -52,7 +54,7 @@ impl SessionHostClient {
         // the listen backlog even though the host never `accept()`s, so an
         // unbounded read here would freeze the calling thread forever. Scope the
         // deadline reader so the borrow ends before the stream is stored.
-        {
+        let hello = {
             let mut guarded = SocketReadDeadline::new(&stream, hello_end);
             read_host_hello(&mut guarded)
         }
@@ -63,6 +65,7 @@ impl SessionHostClient {
             stream,
             frame_reader: HostFrameReader::default(),
             poisoned: false,
+            font_ext: hello.advertises_font_report(),
         })
     }
 
@@ -108,6 +111,38 @@ impl SessionHostClient {
             write_client_frame(writer, &ClientFrame::Resize { columns, rows })
         })
         .context("write session-host resize frame")
+    }
+
+    /// Whether the host advertised the font-report extension.
+    pub fn supports_font_report(&self) -> bool {
+        self.font_ext
+    }
+
+    /// Report this view's loaded family, logical size (thousandths of a pixel)
+    /// and focus. Refused locally when the host did not advertise the
+    /// extension, because an older host drops a client on the unknown frame.
+    pub fn send_font_report(
+        &mut self,
+        focused: bool,
+        size_millipx: u32,
+        family: &str,
+    ) -> Result<()> {
+        if !self.font_ext {
+            bail!("session-host does not support font reports");
+        }
+        super::protocol::validate_font_report(family, size_millipx)
+            .context("font report is out of bounds")?;
+        self.write_bounded(|writer| {
+            write_client_frame(
+                writer,
+                &ClientFrame::FontReport {
+                    focused,
+                    size_millipx,
+                    family: family.to_owned(),
+                },
+            )
+        })
+        .context("write session-host font report frame")
     }
 
     pub fn detach(&mut self) -> Result<()> {

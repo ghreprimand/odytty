@@ -134,8 +134,8 @@ Connection-manager data follows the same local boundary:
 - OdyTTY never reads, stores, requests, or passes passwords, private keys, or
   passphrases.
 
-This stance is durable. Any future feature that transmits data without explicit
-user action is out of scope.
+This stance is durable. Any future feature that transmits data without an explicit
+setting or an explicit action is out of scope.
 
 Network-capable actions are explicit and user-initiated. The update check
 runs only after the user enables it or presses Check for updates. Ctrl+click on
@@ -347,8 +347,11 @@ for graphics DCS payloads - no parser changes required. `dcs_query_hook`
 dispatches on the intermediate byte (`+` vs `$`) and returns a typed
 `DcsQueryCapture`; `dcs_query_put` buffers bytes up to 4 KiB; the screen
 dispatches the result via `dispatch_dcs_query`. XTGETTCAP answers only the
-conservative truth set the terminal can currently claim (`TN`, `Co`, `RGB`);
-unknown names receive the xterm invalid response.
+conservative truth set the terminal can currently claim (`TN`, `Co`, `RGB`) plus
+the OdyTTY-specific `odytty-font-family` and `odytty-font-size-px` (loaded
+primary family and live logical pixel size, empty reply when unknown; see
+[features](docs/features.md#query-the-running-font)); unknown names receive the
+xterm invalid response.
 
 DECRQSS reports live SGR
 (including extended underline styles and underline color), DECSCUSR, and
@@ -1434,8 +1437,14 @@ remain one command per prefix transaction.
   keyboard protocol disambiguation, event-type, alternate-key, report-all, and
   associated-text flags
 
+- Device status: `CSI 5 n` and `CSI 6 n` are answered. `CSI ? 6 n` with
+  exactly one parameter and no sub-parameter is answered as `CSI ? row ; column R`
+  for the single page, using the same origin and margins as the plain cursor
+  report. Other private forms are ignored.
+
 - Terminal capability queries: XTGETTCAP (conservative truth set: `TN`,
-  `Co=256`, `RGB=1`; unknown names → xterm invalid response) and DECRQSS (live
+  `Co=256`, `RGB=1`, plus `odytty-font-family` and `odytty-font-size-px`;
+  unknown names → xterm invalid response) and DECRQSS (live
   SGR including extended underlines + underline color, DECSCUSR `" q`, DECSCA
   `"q`, DECSTBM; unimplemented selectors → invalid per xterm)
 

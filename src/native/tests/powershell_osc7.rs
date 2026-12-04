@@ -1,6 +1,32 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Real PowerShell prompt encoding on Windows.
 
+fn long_path(path: &std::path::Path) -> String {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::Storage::FileSystem::GetLongPathNameW;
+    use windows::core::PCWSTR;
+
+    let input: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let input_path = PCWSTR(input.as_ptr());
+    // SAFETY: input is NUL-terminated and lives through both calls.
+    let capacity = unsafe { GetLongPathNameW(input_path, None) };
+    assert_ne!(
+        capacity,
+        0,
+        "size long cwd path: {}",
+        std::io::Error::last_os_error()
+    );
+    let mut output = vec![0; capacity as usize];
+    // SAFETY: output is writable and the binding passes its length to Windows.
+    let len = unsafe { GetLongPathNameW(input_path, Some(&mut output)) };
+    assert!(
+        len != 0 && len < capacity,
+        "read long cwd path: {}",
+        std::io::Error::last_os_error()
+    );
+    String::from_utf16(&output[..len as usize]).expect("Unicode cwd fixture")
+}
+
 #[test]
 fn powershell_emits_encoded_unicode_directory() {
     use std::process::Command;
@@ -65,6 +91,6 @@ fn powershell_emits_encoded_unicode_directory() {
     }
     assert_eq!(
         String::from_utf8(decoded).unwrap(),
-        cwd.to_string_lossy().replace('\\', "/")
+        long_path(&cwd).replace('\\', "/")
     );
 }

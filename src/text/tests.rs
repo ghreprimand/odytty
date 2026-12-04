@@ -1680,3 +1680,11 @@ fn production_font_handle_exposes_owned_glyph_id_and_outline_types() {
     let px = drawn.px_bounds();
     assert!(px.width() > 0.0 && px.height() > 0.0);
 }
+
+#[test]
+fn loaded_bundled_faces_expose_their_actual_family_name() {
+    for family in [BUNDLED_FONT_FAMILY, JETBRAINS_FONT_FAMILY] {
+        let font = load_bundled_style_for(family, FontStyle::Regular).expect("bundled font");
+        assert_eq!(font.family_name().as_deref(), Some(family));
+    }
+}

@@ -22,6 +22,13 @@ Internal regression work uses the [frozen sampling protocol](docs/internal-bench
 Native first-frame startup and GPU presentation costs still require controlled
 measurement apparatus.
 
+## v0.17.6: Compatibility And Maintenance (in progress)
+
+The next checkpoint covers optional update checks off by default, diagnostics,
+DECXCPR, Kitty image-number operations, security fixes and Actions maintenance.
+
+- [ ] Complete three-platform acceptance and release checks.
+
 ## v0.17.5: General Script Coverage And Bidirectional Text (published)
 
 Code items have passing blocking Linux, macOS, and Windows CI. Device items

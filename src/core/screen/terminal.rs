@@ -46,6 +46,25 @@ impl Terminal {
         self.screen.ambiguous_wide()
     }
 
+    /// Set the current view's loaded primary family and logical size in pixels.
+    /// Invalid or unavailable values clear the report rather than inventing one.
+    pub fn set_font_report(&mut self, family: &str, size_px: f32) {
+        self.screen.font_report = if !family.is_empty()
+            && family.len() <= 256
+            && !family.chars().any(char::is_control)
+            && size_px.is_finite()
+            && (1.0..=4096.0).contains(&size_px)
+        {
+            Some((family.to_owned(), size_px.to_string()))
+        } else {
+            None
+        };
+    }
+
+    pub fn clear_font_report(&mut self) {
+        self.screen.font_report = None;
+    }
+
     pub fn take_host_output(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.screen.host_output)
     }

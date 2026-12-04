@@ -127,6 +127,10 @@ pub(super) struct AttachClient {
     /// Absolute budget for one whole frame ([`ATTACH_WRITE_TIMEOUT`] in
     /// production; tests shorten it).
     write_budget: Duration,
+    /// Whether the host advertised the font-report extension in its accepted
+    /// hello. Only then may a font report be sent; an older host would drop the
+    /// client on the unknown frame kind.
+    font_ext: bool,
 }
 
 impl AttachClient {
@@ -179,13 +183,14 @@ impl AttachClient {
         // `accept()`s, so an unbounded read here freezes the MAIN THREAD forever
         // (session manager, kill-session, and launch restore all attach on it).
         // Scope the deadline reader so its borrow ends before the snapshot read.
-        {
+        let hello = {
             let mut guarded = SocketReadDeadline::new(&stream, hello_end);
             read_host_hello(&mut guarded)
         }
         .context("read session-host hello")?
         .into_result()
         .context("session-host attach rejected")?;
+        let font_ext = hello.advertises_font_report();
 
         let snapshot = read_initial_snapshot(&stream, hello_end)?;
         let envelope =
@@ -227,6 +232,7 @@ impl AttachClient {
                 detach: DetachState::Pending,
                 poisoned: false,
                 write_budget: ATTACH_WRITE_TIMEOUT,
+                font_ext,
             },
             AttachReader {
                 stream: read_stream,
@@ -290,6 +296,46 @@ impl AttachClient {
             &ClientFrame::Resize { columns, rows },
         )
         .context("write session-host resize frame");
+        self.note_write_result(&result);
+        result
+    }
+
+    /// Whether the host understands font reports.
+    pub(super) fn supports_font_report(&self) -> bool {
+        self.font_ext
+    }
+
+    /// Tell a host that advertised the extension this view's loaded family,
+    /// logical size (pixels) and focus, without ever waiting: a full send buffer
+    /// returns a transient error the caller retries. `Ok` and nothing sent for a
+    /// host that did not advertise it.
+    pub(super) fn send_font_report(
+        &mut self,
+        focused: bool,
+        family: &str,
+        size_px: f32,
+    ) -> Result<()> {
+        if !self.font_ext {
+            return Ok(());
+        }
+        let millipx = (f64::from(size_px) * 1000.0).round();
+        if !(0.0..=f64::from(u32::MAX)).contains(&millipx) {
+            bail!("font size is out of range");
+        }
+        // Refused before any wire byte, so an out-of-bounds report never
+        // poisons the shared stream.
+        crate::session_host::protocol::validate_font_report(family, millipx as u32)
+            .context("font report is out of bounds")?;
+        self.guard_not_poisoned()?;
+        let result = write_client_frame(
+            &mut NonBlockingSend(&self.stream),
+            &ClientFrame::FontReport {
+                focused,
+                size_millipx: millipx as u32,
+                family: family.to_owned(),
+            },
+        )
+        .context("write session-host font report frame");
         self.note_write_result(&result);
         result
     }

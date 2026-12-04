@@ -1783,3 +1783,30 @@ fn compatibility_number_delete_removes_virtual_placement_of_newest_only() {
     assert_eq!(virtuals[0].image_id, old);
     assert!(t.graphics().store().get(newest).is_some());
 }
+
+#[test]
+fn compatibility_zero_id_display_uses_number() {
+    let mut t = Terminal::new(20, 8);
+    let (_, newest) = compatibility_numbered_pair(&mut t);
+    let target = t.graphics().find_by_protocol_id(newest).unwrap();
+    t.advance(b"\x1b_Ga=p,i=0,I=7,p=91\x1b\\");
+    assert_eq!(t.take_host_output(), b"\x1b_Gi=0,I=7,p=91;OK\x1b\\");
+    assert!(
+        t.graphics()
+            .placements()
+            .iter()
+            .any(|p| p.image_id == target && p.protocol_placement_id == Some(91))
+    );
+}
+
+#[test]
+fn compatibility_zero_id_delete_is_absent() {
+    for spec in ['i', 'I'] {
+        let mut t = Terminal::new(20, 8);
+        let _ = compatibility_numbered_pair(&mut t);
+        let count = t.graphics().placements().len();
+        t.advance(format!("\x1b_Ga=d,d={spec},i=0\x1b\\").as_bytes());
+        assert_eq!(t.take_host_output(), b"\x1b_Gi=0;malformed-control\x1b\\");
+        assert_eq!(t.graphics().placements().len(), count);
+    }
+}

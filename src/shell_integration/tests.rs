@@ -1597,6 +1597,7 @@ fn fish_and_zsh_osc7_encode_controls_backslashes_and_unicode() {
     let leaf = "cwd\\n\\e\u{7}\u{1b}]2;INJECT\u{7}\u{e9}";
     let dir = base.path().join(leaf);
     fs::create_dir_all(&dir).unwrap();
+    let dir = dir.canonicalize().expect("resolve shell cwd fixture");
     for (shell, candidates, setup, emit) in [
         (
             "fish",

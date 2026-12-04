@@ -83,7 +83,16 @@ impl Screen {
             let Some(name) = decode_ascii_hex(name_hex) else {
                 continue;
             };
-            let Some(value) = xtgettcap_value(&name) else {
+            let value = match name.as_slice() {
+                b"odytty-font-family" => {
+                    self.font_report.as_ref().map(|report| report.0.as_bytes())
+                }
+                b"odytty-font-size-px" => {
+                    self.font_report.as_ref().map(|report| report.1.as_bytes())
+                }
+                _ => xtgettcap_value(&name),
+            };
+            let Some(value) = value else {
                 self.host_output.extend_from_slice(b"\x1bP0+r\x1b\\");
                 continue;
             };

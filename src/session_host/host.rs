@@ -414,6 +414,7 @@ pub fn run_host(config: HostConfig) -> Result<HostExit> {
 
     loop {
         accept_pending_clients(&listener, &mut pending)?;
+        sync_font_authority(&clients, &mut terminal);
         advance_handshakes(
             &mut pending,
             &mut clients,
@@ -647,7 +648,7 @@ fn handle_attach(
         return Ok(());
     }
 
-    write_hello_bounded(stream, &HostHello::accepted())?;
+    write_hello_bounded(stream, &HostHello::accepted_with_font_report())?;
     // Encoding is fallible for externally constructed envelopes with fields
     // exceeding their wire widths; a capture-derived envelope is structurally
     // bounded, so this only propagates on a genuine invariant break.
@@ -688,7 +689,11 @@ fn admit_client(
     spawn_result: io::Result<()>,
 ) {
     match spawn_result {
-        Ok(()) => clients.push(ClientConnection { id, stream: writer }),
+        Ok(()) => clients.push(ClientConnection {
+            id,
+            stream: writer,
+            font: None,
+        }),
         Err(_) => {
             // Both fd clones close: `writer` drops here and the shutdown
             // reaches the reader clone through the shared socket, mirroring
@@ -868,6 +873,14 @@ fn drain_client_events(
             }
             // Resizes are deferred and coalesced after the drain.
             ClientEvent::Frame(_, ClientFrame::Resize { .. }) => {}
+            ClientEvent::Frame(
+                id,
+                ClientFrame::FontReport {
+                    focused,
+                    size_millipx,
+                    family,
+                },
+            ) => record_font_report(clients, *id, *focused, *size_millipx, family),
             ClientEvent::Frame(_, ClientFrame::Shutdown) => {
                 // Whole-session kill. Keep processing so already-queued frames
                 // are handled, but flag the loop to tear down after this batch.
@@ -880,6 +893,8 @@ fn drain_client_events(
             }
         }
     }
+
+    sync_font_authority(clients, terminal);
 
     if let Some(dimensions) = latest_resize_in(&batch, clients) {
         // Clamp happens in `latest_resize_in`, BEFORE the terminal-model resize
@@ -963,6 +978,54 @@ fn broadcast(clients: &mut Vec<ClientConnection>, frame: &HostFrame) {
         let _ = client.stream.shutdown(std::net::Shutdown::Both);
         false
     });
+}
+
+/// Store a client's font report. A focused report makes it the newest focus
+/// owner; an unfocused one never takes ownership from another view. A report
+/// from a client no longer attached is ignored.
+pub(super) fn record_font_report(
+    clients: &mut [ClientConnection],
+    id: u64,
+    focused: bool,
+    size_millipx: u32,
+    family: &str,
+) {
+    let newest = clients
+        .iter()
+        .filter_map(|client| client.font.as_ref().map(|font| font.focus_seq))
+        .max()
+        .unwrap_or(0);
+    let Some(client) = clients.iter_mut().find(|client| client.id == id) else {
+        return;
+    };
+    let previous = client.font.as_ref().map_or(0, |font| font.focus_seq);
+    let focus_seq = if focused { newest + 1 } else { previous };
+    client.font = Some(ClientFont {
+        family: family.to_owned(),
+        size_millipx,
+        focus_seq,
+    });
+}
+
+/// The view that answers font queries: the most recently focused reporting
+/// view (retained while it is unfocused), else the first reporting view in
+/// attach order. `None` when no attached view has reported, so a headless or
+/// legacy-only session answers unsupported.
+pub(super) fn font_authority(clients: &[ClientConnection]) -> Option<&ClientFont> {
+    let focused = clients
+        .iter()
+        .filter_map(|client| client.font.as_ref())
+        .filter(|font| font.focus_seq > 0)
+        .max_by_key(|font| font.focus_seq);
+    focused.or_else(|| clients.iter().find_map(|client| client.font.as_ref()))
+}
+
+/// Point the terminal's font report at the current authority, or clear it.
+pub(super) fn sync_font_authority(clients: &[ClientConnection], terminal: &mut Terminal) {
+    match font_authority(clients) {
+        Some(font) => terminal.set_font_report(&font.family, font.size_millipx as f32 / 1000.0),
+        None => terminal.clear_font_report(),
+    }
 }
 
 fn has_client(clients: &[ClientConnection], id: u64) -> bool {
@@ -1224,9 +1287,21 @@ fn parse_u64(value: Option<&String>, name: &str) -> Result<u64> {
 }
 
 #[derive(Debug)]
-struct ClientConnection {
-    id: u64,
-    stream: UnixStream,
+pub(super) struct ClientConnection {
+    pub(super) id: u64,
+    pub(super) stream: UnixStream,
+    /// The view's last valid font report, present only for a client that
+    /// negotiated the font-report extension. Never set for a legacy client.
+    pub(super) font: Option<ClientFont>,
+}
+
+/// One attached view's reported loaded primary family and logical size, with
+/// the order in which it last reported input focus (`0` = never focused).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct ClientFont {
+    pub(super) family: String,
+    pub(super) size_millipx: u32,
+    pub(super) focus_seq: u64,
 }
 
 #[derive(Debug)]
@@ -1257,7 +1332,14 @@ mod hardening_tests {
     /// The returned peer end must be kept alive for the connection to stay open.
     fn client_connection(id: u64) -> (ClientConnection, UnixStream) {
         let (peer, near) = UnixStream::pair().expect("socketpair");
-        (ClientConnection { id, stream: near }, peer)
+        (
+            ClientConnection {
+                id,
+                stream: near,
+                font: None,
+            },
+            peer,
+        )
     }
 
     // ---- PTY output queue bounds and loop fairness ----
@@ -1496,6 +1578,7 @@ mod hardening_tests {
         let mut clients = vec![ClientConnection {
             id: 1,
             stream: existing_writer,
+            font: None,
         }];
         let (writer, peer) = UnixStream::pair().expect("socketpair");
         // Install the read timeout BEFORE the eviction closes the far end:

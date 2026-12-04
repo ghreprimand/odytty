@@ -1157,6 +1157,7 @@ fn remote_bootstrap_emits_encoded_osc7_for_hostile_working_directory() {
     let leaf = "literal\\n\\e\x07\x1b]2;INJECT\x07é";
     let cwd = scratch.path().join(leaf);
     std::fs::create_dir(&cwd).unwrap();
+    let cwd = cwd.canonicalize().expect("resolve bootstrap cwd fixture");
     let command = ssh_command_for_host_with_integration(&host("example.invalid"), true).unwrap();
     let script = bootstrap_arg(&command);
     let env = crate::test_dirs::ChildEnv::new();

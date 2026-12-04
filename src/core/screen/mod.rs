@@ -352,6 +352,7 @@ pub struct Screen {
     dirty: DirtyRegion,
     render_revision: u64,
     host_output: Vec<u8>,
+    font_report: Option<(String, String)>,
     clipboard_requests: Vec<ClipboardRequest>,
     osc52_read_enabled: bool,
     kitty_named_transports_enabled: bool,

@@ -991,3 +991,6 @@ fn reattach_restores_shaped_emoji_and_bidi_rows_cell_for_cell() {
     let map = crate::grid::BidiDisplayMap::plan(&restored_snapshot, &wrapped);
     assert!(map.row_is_reordered(row), "the Hebrew pair still reorders");
 }
+
+#[path = "font_report_tests.rs"]
+mod font_report_tests;

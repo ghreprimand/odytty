@@ -327,6 +327,8 @@ pub(in crate::native) struct App {
     /// Whether the window currently holds focus. Blink pauses (cursor solid)
     /// while unfocused, matching common terminal behavior.
     pub(super) focused: bool,
+    /// Per-session record of the font report last published (see `font_report`).
+    pub(super) font_report_sent: HashMap<SessionToken, super::font_report::SentFontReport>,
     /// Button Protocol B3 focus-transfer exclusion (the Ghostty #11167 class):
     /// set on every focus gain, taken by the next content left press. That
     /// press - the click that activated the window - never latches a button;
@@ -926,6 +928,7 @@ impl App {
             top_tab_drag: None,
             // Assume focused at startup; the first `Focused` event corrects it.
             focused: !provisional,
+            font_report_sent: HashMap::new(),
             // Startup counts as a focus gain: the very first click after
             // launch should not fire a button either.
             focus_click_pending: true,

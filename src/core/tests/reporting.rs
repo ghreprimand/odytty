@@ -354,3 +354,37 @@ fn decrqss_reports_the_reset_sgr_state_as_a_single_zero() {
         "a reset returns the report to the empty-parameter form"
     );
 }
+
+#[test]
+fn odytty_font_query_reports_live_family_and_logical_pixels() {
+    let mut terminal = Terminal::new(10, 4);
+    terminal.set_font_report("Victor Mono", 20.0);
+    terminal.advance(
+        b"\x1bP+q6f64797474792d666f6e742d66616d696c79;6f64797474792d666f6e742d73697a652d7078\x1b\\",
+    );
+    assert_eq!(
+        terminal.take_host_output(),
+        b"\x1bP1+r6f64797474792d666f6e742d66616d696c79=566963746f72204d6f6e6f\x1b\\\
+          \x1bP1+r6f64797474792d666f6e742d73697a652d7078=3230\x1b\\"
+    );
+}
+
+#[test]
+fn odytty_font_query_refuses_unavailable_or_invalid_metadata() {
+    const QUERY: &[u8] = b"\x1bP+q6f64797474792d666f6e742d66616d696c79\x1b\\";
+    let mut terminal = Terminal::new(10, 4);
+    for (family, size) in [
+        ("", 20.0),
+        ("bad\u{1b}name", 20.0),
+        ("Victor Mono", f32::NAN),
+        ("Victor Mono", 0.0),
+    ] {
+        terminal.set_font_report(family, size);
+        terminal.advance(QUERY);
+        assert_eq!(terminal.take_host_output(), b"\x1bP0+r\x1b\\");
+    }
+    terminal.set_font_report("Victor Mono", 20.0);
+    terminal.clear_font_report();
+    terminal.advance(QUERY);
+    assert_eq!(terminal.take_host_output(), b"\x1bP0+r\x1b\\");
+}

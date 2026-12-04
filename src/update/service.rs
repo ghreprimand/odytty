@@ -669,13 +669,17 @@ impl UpdateService {
         let started = Instant::now();
         let outcome: Result<ReleaseOutcome, FailureClass> =
             match self.transport.fetch_latest(&permit, &self.gate) {
-                Err(TransportError::Denied) => return Finished::untagged(CheckRun::Dropped),
+                Err(TransportError::Denied) => {
+                    self.settle_dropped(&reservation);
+                    return Finished::untagged(CheckRun::Dropped);
+                }
                 Err(TransportError::Failed(class)) => Err(class),
                 Ok(RawResponse { status, body }) => evaluate(status, &body),
             };
         if !self.gate.is_current(&permit) {
             // Revoked while the request ran: the result is void and the state
-            // is left alone.
+            // is left alone, apart from the in-flight marker.
+            self.settle_dropped(&reservation);
             return Finished::untagged(CheckRun::Dropped);
         }
         tracing::debug!(
@@ -698,8 +702,18 @@ impl UpdateService {
             accepted
         };
         match schedule::record(&self.store, &reservation, &attempt, finished_at, &accept) {
-            Ok(true) => {}
-            Ok(false) => return Finished::untagged(CheckRun::Dropped),
+            Ok(true) => {
+                if policy::refreshes_cache(trigger, reservation.auto_on, &attempt) {
+                    // The store took a write and now holds this fresh result,
+                    // so a clear that failed earlier no longer leaves a stale
+                    // one to hide.
+                    self.clear.lock().failed = false;
+                }
+            }
+            Ok(false) => {
+                self.settle_dropped(&reservation);
+                return Finished::untagged(CheckRun::Dropped);
+            }
             Err(_) => self.note_denial(Denial::StateUnavailable),
         }
         self.stage(Stage::AfterRecord);
@@ -721,6 +735,15 @@ impl UpdateService {
                 checked_at: finished_at,
             }),
             tag: Some(permit.generation()),
+        }
+    }
+
+    /// A request that ends without a recorded result still releases the
+    /// in-flight marker its reservation wrote, so it cannot block the next
+    /// check for the marker's lifetime. The schedule slot stays spent.
+    fn settle_dropped(&self, reservation: &schedule::Reservation) {
+        if schedule::settle(&self.store, reservation).is_err() {
+            self.note_denial(Denial::StateUnavailable);
         }
     }
 

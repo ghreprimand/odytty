@@ -81,7 +81,7 @@ fn a_revoke_before_acceptance_drops_the_result_and_leaves_the_state_alone() {
                 assert_eq!(state.latest, None, "{label}");
                 assert_eq!(state.latest_checked, 0, "{label}");
                 assert_eq!(state.failures, 0, "{label}");
-                assert_eq!(state.in_flight_until, T0 + 10, "{label}: reservation stays");
+                assert_eq!(state.in_flight_until, 0, "{label}: marker released");
                 assert!(rig.service.last_report().is_none(), "{label}");
                 assert_eq!(rig.service.cached_newer(), None, "{label}");
             }
@@ -449,4 +449,77 @@ fn a_spawned_manual_attempt_cannot_outlive_a_revoke_before_dispatch() {
     assert_eq!(state.last_attempt, 0);
     assert_eq!(state.last_manual, 0);
     assert_eq!(state.latest, None);
+}
+
+// ----- a request that ends without a recorded result frees its slot marker -----
+
+fn assert_marker_released(rig: &Rig, what: &str) {
+    assert_eq!(
+        rig.state().in_flight_until,
+        0,
+        "{what}: the in-flight marker is released"
+    );
+    // The schedule slot stays spent: the attempt time is still recorded.
+    assert_eq!(rig.state().last_attempt, T0, "{what}");
+}
+
+#[test]
+fn a_start_the_gate_refuses_does_not_block_the_next_check() {
+    let rig = rig_on();
+    let service = Arc::clone(&rig.service);
+    rig.service.set_hook(Stage::AfterReserve, move || {
+        service.set_window_vote(1, false);
+    });
+    assert_eq!(rig.service.check_auto(), CheckRun::Dropped);
+    assert_eq!(rig.transport.connections.load(Ordering::SeqCst), 0);
+    assert_marker_released(&rig, "refused at connect");
+    rig.service.wait_for_clear_for_test();
+    rig.transport.push_release("v0.18.0");
+    assert!(
+        matches!(rig.service.check_manual(manual()), CheckRun::Done(_)),
+        "a manual check is not told one is in flight"
+    );
+}
+
+#[test]
+fn a_revoke_while_the_request_runs_does_not_block_the_next_check() {
+    let rig = rig_on();
+    let service = Arc::clone(&rig.service);
+    rig.transport.on_during_request(move || {
+        service.set_window_vote(1, false);
+    });
+    rig.transport.push_release("v0.18.0");
+    assert_eq!(rig.service.check_auto(), CheckRun::Dropped);
+    assert_marker_released(&rig, "revoked in flight");
+}
+
+#[test]
+fn a_result_rejected_for_a_stale_epoch_releases_its_marker() {
+    let rig = rig_on();
+    let store = rig.store();
+    rig.service.set_hook(Stage::BeforeRecord, move || {
+        let _ = crate::update::schedule::clear_cache(
+            &store,
+            crate::update::schedule::ClearReason::Revoked,
+        );
+    });
+    rig.transport.push_release("v0.18.0");
+    assert_eq!(rig.service.check_auto(), CheckRun::Dropped);
+    assert_marker_released(&rig, "stale epoch");
+}
+
+#[test]
+fn settling_leaves_a_later_reservations_marker_alone() {
+    use crate::update::schedule;
+    let rig = rig_on();
+    let store = rig.store();
+    let first = schedule::reserve(&store, Trigger::Auto, T0, &|| true).expect("reserve");
+    // The first marker lapses and a second reservation writes its own.
+    let second =
+        schedule::reserve(&store, Trigger::Manual, T0 + 60, &|| true).expect("second reserve");
+    assert_ne!(first.marker, second.marker);
+    assert_eq!(schedule::settle(&store, &first), Ok(false));
+    assert_eq!(rig.state().in_flight_until, second.marker);
+    assert_eq!(schedule::settle(&store, &second), Ok(true));
+    assert_eq!(rig.state().in_flight_until, 0);
 }

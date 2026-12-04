@@ -16,6 +16,7 @@ For installation and a shorter overview, start with the
 
 - [Configuring OdyTTY](#configuring-odytty)
 - [Terminal Compatibility](#terminal-compatibility)
+  - [Query The Running Font](#query-the-running-font)
   - [Paste Safety](#paste-safety)
   - [Drop Local File Paths](#drop-local-file-paths)
 - [Text, Emoji, And Graphics](#text-emoji-and-graphics)
@@ -255,6 +256,38 @@ wrap gives, with bidirectional reordering on or off. Dragging after a
 double-click or triple-click grows the selection by whole words or lines.
 Rows a program separated with its own line breaks stay separate lines, as in
 xterm. Linux, macOS, and Windows share this behavior.
+
+### Query The Running Font
+
+A program inside a pane can ask OdyTTY for the font the window is drawing with,
+without reading any configuration file. The query is an XTGETTCAP request
+(`DCS + q`) for either or both of two OdyTTY-specific names:
+
+| Name | Value |
+| --- | --- |
+| `odytty-font-family` | The family name of the loaded primary face |
+| `odytty-font-size-px` | The live font size in logical pixels, as a decimal number |
+
+A reply is `DCS 1 + r name=value ST` with the name and value hex-encoded, and
+`DCS 0 + r ST` for a name that cannot be answered. The family is read from the
+face that was actually loaded, so a requested family that was not found reports
+the bundled fallback, and an explicit font file reports its own name. The size
+follows the same resolution as the window: `font_size` in the configuration,
+profile and `ODYTTY_FONT_SIZE` overrides, and the live zoom. These names use
+pixels and a family name, so they are separate from the Kitty `font_family` and
+`font_size` capabilities, which mean a PostScript name and points and are not
+answered.
+
+For a pane attached to a detached session on Unix, several windows can show one
+session with different fonts. The window that most recently had focus answers,
+and it stays the answering window while unfocused; before any window has had
+focus, the first attached window answers. When it detaches or disconnects,
+the next most recently focused window takes over. Windows report to the session
+host only if the host advertises the capability in its attach reply, so an
+older window or `odytty attach` client keeps working unchanged and is never
+the answering window. A session with no reporting window, such as a headless
+host, answers `DCS 0 + r ST`. Windows has no detached session host, so there
+only a local pane answers.
 
 ### Paste Safety
 

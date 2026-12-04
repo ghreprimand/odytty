@@ -191,8 +191,9 @@ shells receive a UTF-8 locale when none is set, alongside stock-font script
 fallback on Windows and macOS, an alternate zero, SVG color glyphs, Legacy
 Computing diagonals, and live tab drag, while selection and copy stay
 logical; see the
-[release notes](docs/releases/README.md). In development for the next release:
-see [TODO.md](TODO.md) and the [full roadmap](docs/full-build-roadmap.md).
+[release notes](docs/releases/README.md). In development for v0.17.6: optional update checks off by default, diagnostics,
+DECXCPR, Kitty image-number operations, security fixes and Actions maintenance.
+See [TODO.md](TODO.md) and the [full roadmap](docs/full-build-roadmap.md).
 
 - **Linux:** the primary target; Wayland first, X11 supported.
 - **macOS:** Apple Silicon releases; Intel Macs use the source build.

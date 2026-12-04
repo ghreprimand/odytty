@@ -148,6 +148,13 @@ pub(crate) fn apply_result(
     }
 }
 
+/// Whether a finished request replaces the stored result: a successful
+/// automatic check, or a successful manual one while automatic checks are on.
+/// Mirrors the arms of [`apply_result`] that write `latest`.
+pub(crate) fn refreshes_cache(trigger: Trigger, auto_on: bool, result: &AttemptResult) -> bool {
+    result.is_ok() && (trigger == Trigger::Auto || auto_on)
+}
+
 /// The cached newer version to offer, if any: newer than the running build and
 /// checked within [`CACHE_STALE_SECS`]. A running build that has caught up with
 /// the cache clears it (returns `None`).

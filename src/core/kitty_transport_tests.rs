@@ -1346,20 +1346,15 @@ fn shm_range_keys_must_name_the_whole_read() {
 #[test]
 fn shm_declared_size_names_the_object_or_the_exact_read() {
     use super::kitty_transport::shm_declared_size_matches as matches;
-    assert!(matches(16, 16, 16, 4096));
-    assert!(matches(22, 16_384, 22, 16_384), "exact raw read length");
-    assert!(!matches(21, 16_384, 22, 16_384));
-    assert!(!matches(17, 16, 16, 4096), "larger than the object");
-    assert!(!matches(u64::MAX, 16, 16, 4096));
-    // A PNG or compressed payload reads the whole object; on macOS that size
-    // is the payload rounded up to a page, so the payload length names it.
-    assert_eq!(
-        matches(100, 16_384, 16_384, 16_384),
-        cfg!(target_os = "macos")
-    );
-    assert!(
-        !matches(100, 32_768, 32_768, 16_384),
-        "more than one page short"
-    );
-    assert!(!matches(100, 16_384, 16_384, 0));
+    assert!(matches(16, 16, 16));
+    assert!(matches(16_384, 16_384, 22), "exact object size");
+    assert!(matches(22, 16_384, 22), "exact raw read length");
+    assert!(!matches(21, 16_384, 22), "short raw read");
+    assert!(!matches(17, 16, 16), "larger than the object");
+    assert!(!matches(u64::MAX, 16, 16));
+    // A PNG or compressed payload reads the whole object. A smaller size
+    // cannot name that read by rounding up to the same page boundary.
+    assert!(matches(16_384, 16_384, 16_384), "whole opaque read");
+    assert!(!matches(100, 16_384, 16_384), "ambiguous opaque length");
+    assert!(!matches(100, 32_768, 32_768), "more than one page short");
 }

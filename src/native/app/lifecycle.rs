@@ -745,6 +745,8 @@ impl App {
         // Resend a failed backend resize once its retry is due, so a host
         // whose stream recovered learns the size without a geometry event.
         self.sessions.retry_backend_resizes(now);
+        // Keep the published effective font current (zoom, settings, focus).
+        self.sync_font_report();
 
         if !self.live_drag_destination {
             self.poll_profile_auto_switch();

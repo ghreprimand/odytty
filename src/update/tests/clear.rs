@@ -132,7 +132,8 @@ fn a_stale_record_from_another_process_is_rejected_by_the_durable_epoch() {
     let state = rig.state();
     assert_eq!(state.latest, None, "the stale result did not repopulate");
     assert_eq!(state.epoch, 1);
-    assert_eq!(state.in_flight_until, T0 + 10, "the reservation stays");
+    assert_eq!(state.in_flight_until, 0, "the marker is released");
+    assert_eq!(state.last_attempt, T0, "the slot stays spent");
     assert!(rig.service.last_report().is_none());
     assert_eq!(rig.service.cached_newer(), None);
 }
@@ -205,6 +206,49 @@ fn a_clear_that_cannot_complete_keeps_the_cache_hidden() {
         None,
         "the stored result could not be removed, so it is not trusted"
     );
+}
+
+#[test]
+fn a_later_successful_check_ends_the_hiding_a_failed_clear_started() {
+    let rig = rig_on();
+    rig.transport.push_release("v0.18.0");
+    rig.service.check_auto();
+    rig.service.set_fail_point_for_test(FailPoint::Lock);
+    rig.service.set_window_vote(1, false);
+    rig.service.wait_for_clear_for_test();
+    rig.service.set_fail_point_for_test(FailPoint::None);
+    rig.service.set_window_vote(1, true);
+    assert_eq!(rig.service.cached_newer(), None, "hidden until replaced");
+    // A day later the next automatic check succeeds and replaces the stored
+    // result, so the hiding that protected the old one ends.
+    rig.clock.advance(2 * 24 * 3600);
+    rig.transport.push_release("v0.19.0");
+    assert!(matches!(rig.service.check_auto(), CheckRun::Done(_)));
+    assert_eq!(
+        rig.service.cached_newer(),
+        Some(Version::new(0, 19, 0)),
+        "the fresh stored result is shown"
+    );
+}
+
+#[test]
+fn a_manual_success_that_leaves_the_cache_alone_does_not_end_the_hiding() {
+    let rig = rig_on();
+    rig.transport.push_release("v0.18.0");
+    rig.service.check_auto();
+    rig.service.set_fail_point_for_test(FailPoint::Lock);
+    rig.service.set_window_vote(1, false);
+    rig.service.wait_for_clear_for_test();
+    rig.service.set_fail_point_for_test(FailPoint::None);
+    // Checks stay off: a manual success does not write the stored result, so
+    // the stale one must stay hidden.
+    rig.enabled.store(false, Ordering::SeqCst);
+    rig.transport.push_release("v0.19.0");
+    let _ = rig
+        .service
+        .check_manual(crate::update::gate::ManualRequest::user_initiated());
+    rig.service.set_window_vote(1, true);
+    assert_eq!(rig.service.cached_newer(), None);
 }
 
 #[test]

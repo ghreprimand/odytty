@@ -33,6 +33,7 @@ impl Screen {
             dirty: DirtyRegion::Full,
             render_revision: 0,
             host_output: Vec::new(),
+            font_report: None,
             clipboard_requests: Vec::new(),
             osc52_read_enabled: false,
             kitty_named_transports_enabled: false,
