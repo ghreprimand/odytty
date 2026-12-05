@@ -20,6 +20,25 @@ function Get-NugetTrustFailure([string]$Output) {
  if ($Output -match 'not match' -and $Output -match 'fingerprint') { return 'signer_mismatch' }
  return 'unclassified'
 }
+function Require-RuntimeOnlineChain(
+ [Security.Cryptography.X509Certificates.X509Certificate2]$Certificate,
+ [string]$Member,[string]$Role,[string]$ApplicationPolicy
+) {
+ $chain=[Security.Cryptography.X509Certificates.X509Chain]::new()
+ try {
+  $chain.ChainPolicy.RevocationMode='Online'; $chain.ChainPolicy.RevocationFlag='ExcludeRoot'
+  $chain.ChainPolicy.UrlRetrievalTimeout=[TimeSpan]::FromSeconds(15)
+  [void]$chain.ChainPolicy.ApplicationPolicy.Add([Security.Cryptography.Oid]::new($ApplicationPolicy))
+  if (-not $chain.Build($Certificate)) {
+   # Use enum names only. Localized status text can contain certificate or system details.
+   $status=($chain.ChainStatus | ForEach-Object { $_.Status }) -join '|'
+   $leafStatus=if ($chain.ChainElements.Count -gt 0) {
+    ($chain.ChainElements[0].ChainElementStatus | ForEach-Object { $_.Status }) -join '|'
+   } else { '' }
+   throw ('runtime_online_chain;member={0};role={1};status={2};leaf_status={3}' -f $Member,$Role,$status,$leafStatus)
+  }
+ } finally { $chain.Dispose() }
+}
 function Prepare-Runtime([string]$Destination,[string]$Work,[string]$Dotnet) {
  Require ($IsWindows) 'runtime_requires_windows'
  $pin=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'pin.json') -Raw | ConvertFrom-Json
@@ -89,15 +108,8 @@ function Prepare-Runtime([string]$Destination,[string]$Work,[string]$Dotnet) {
     $signature=Get-AuthenticodeSignature -LiteralPath $path
     Require ($signature.Status -eq 'Valid' -and $null -ne $signature.SignerCertificate -and $null -ne $signature.TimeStamperCertificate) 'runtime_authenticode'
     Require ($signature.SignerCertificate.Subject -match '(?:^|,\s*)O=Microsoft Corporation(?:,|$)') 'runtime_pe_publisher'
-    foreach ($pair in @(@($signature.SignerCertificate,'1.3.6.1.5.5.7.3.3'),@($signature.TimeStamperCertificate,'1.3.6.1.5.5.7.3.8'))) {
-     $chain=[Security.Cryptography.X509Certificates.X509Chain]::new()
-     try {
-      $chain.ChainPolicy.RevocationMode='Online'; $chain.ChainPolicy.RevocationFlag='ExcludeRoot'
-      $chain.ChainPolicy.UrlRetrievalTimeout=[TimeSpan]::FromSeconds(15)
-      [void]$chain.ChainPolicy.ApplicationPolicy.Add([Security.Cryptography.Oid]::new($pair[1]))
-      Require ($chain.Build($pair[0])) 'runtime_online_chain'
-     } finally { $chain.Dispose() }
-    }
+    Require-RuntimeOnlineChain $signature.SignerCertificate $relative 'signer' '1.3.6.1.5.5.7.3.3'
+    Require-RuntimeOnlineChain $signature.TimeStamperCertificate $relative 'timestamp' '1.3.6.1.5.5.7.3.8'
     $certHash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($signature.SignerCertificate.RawData)).ToLowerInvariant()
     $timestampHash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($signature.TimeStamperCertificate.RawData)).ToLowerInvariant()
     $version=[Diagnostics.FileVersionInfo]::GetVersionInfo($path)

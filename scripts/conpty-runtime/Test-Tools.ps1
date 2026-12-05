@@ -22,6 +22,20 @@ foreach ($pins in @(@(),@('bad','pin'),@(('A'*64),('A'*64)),@(('A'*64),('B'*64),
  Require $rejected 'test_invalid_author_pins'
 }
 Require (@(Get-NugetDiagnostics 'NU3034 NU3018 NU3034').Count -eq 2) 'test_diagnostic_codes'
+# An expired self-signed certificate has no revocation URLs and needs no network.
+$key=[Security.Cryptography.RSA]::Create(2048)
+try {
+ $request=[Security.Cryptography.X509Certificates.CertificateRequest]::new(
+  'CN=ConPTY diagnostic fixture',$key,[Security.Cryptography.HashAlgorithmName]::SHA256,
+  [Security.Cryptography.RSASignaturePadding]::Pkcs1)
+ $now=[DateTimeOffset]::UtcNow
+ $leaf=$request.CreateSelfSigned($now.AddDays(-2),$now.AddDays(-1))
+ try {
+  $failure=''
+  try { Require-RuntimeOnlineChain $leaf 'x64/OpenConsole.exe' 'timestamp' '1.3.6.1.5.5.7.3.8' } catch { $failure=$_.Exception.Message }
+  Require ($failure -cmatch '\Aruntime_online_chain;member=x64/OpenConsole\.exe;role=timestamp;status=[A-Za-z0-9, |]+;leaf_status=[A-Za-z0-9, |]*\z') 'test_online_chain_diagnostic'
+ } finally { $leaf.Dispose() }
+} finally { $key.Dispose() }
 $exe=(Get-Process -Id $PID).Path
 $result=Owned-Run $exe @('-NoLogo','-NoProfile','-NonInteractive','-Command','[Console]::Out.Write("owned"); [Console]::Error.Write("error"); exit 7') $PSScriptRoot 15 1024
 Require ($result.Code -eq 7 -and $result.Out -ceq 'owned' -and $result.Err -ceq 'error') 'test_owned_streams'
