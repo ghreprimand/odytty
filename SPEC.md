@@ -349,7 +349,8 @@ dispatches on the intermediate byte (`+` vs `$`) and returns a typed
 dispatches the result via `dispatch_dcs_query`. XTGETTCAP answers only the
 conservative truth set the terminal can currently claim (`TN`, `Co`, `RGB`) plus
 the OdyTTY-specific `odytty-font-family` and `odytty-font-size-px` (loaded
-primary family and live logical pixel size, empty reply when unknown; see
+primary family and live logical pixel size, the xterm invalid reply
+`DCS 0 + r ST` when unknown; see
 [features](docs/features.md#query-the-running-font)); unknown names receive the
 xterm invalid response.
 
@@ -2333,10 +2334,16 @@ that closed while the picker was open, including when names are duplicated.
 
 - Interactive / clickable file paths (`interactive_paths`, master gate, default
   off): when enabled, OdyTTY syntactically detects file and directory spans in
-  the visible row under the pointer and stat-gates them against the filesystem
+  the visible line under the pointer and stat-gates them against the filesystem
   (`std::fs::symlink_metadata`, no symlink traversal), so only real paths arm.
   Ctrl+click (Cmd+click on macOS) opens a resolved path through the platform
-  default opener; a
+  default opener. On macOS every terminal-originated file target sent to the
+  system opener first shows a confirmation with the escaped, decoded full path,
+  Cancel focused by default, and closing it opens nothing; a path detected
+  relative to the reported working directory opens only while that directory
+  is still the verified local one. Linux and Windows open without it. A path or
+  bare URL that soft-wraps is resolved over its wrapped line, bounded on each
+  side of the pointer row; a
   `:line[:col]` suffix routes to an editor by an editor-argument matrix
   (`vim`/`nvim`/`vi`, `code`, `emacs`/`emacsclient`, `hx`/`helix`/`subl`/
   `micro`, `nano`, with an open-and-drop-position fallback) chosen by

@@ -145,6 +145,17 @@ impl SessionHostClient {
         .context("write session-host font report frame")
     }
 
+    /// Withdraw this view's font report, because it no longer has a
+    /// trustworthy face. Refused locally when the host did not advertise the
+    /// extension.
+    pub fn send_font_withdraw(&mut self) -> Result<()> {
+        if !self.font_ext {
+            bail!("session-host does not support font reports");
+        }
+        self.write_bounded(|writer| write_client_frame(writer, &ClientFrame::FontWithdraw))
+            .context("write session-host font withdraw frame")
+    }
+
     pub fn detach(&mut self) -> Result<()> {
         self.write_bounded(|writer| write_client_frame(writer, &ClientFrame::Detach))
             .context("write session-host detach frame")

@@ -285,6 +285,7 @@ mod input_keys;
 mod input_latch_lifecycle;
 mod interaction_delta;
 mod interactive_urls;
+mod interactive_urls_wrapped;
 mod key_remap_wiring;
 mod layout_overwrite_identity;
 mod ligature_setting;

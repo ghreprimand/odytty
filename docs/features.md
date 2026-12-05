@@ -281,12 +281,13 @@ answered.
 For a pane attached to a detached session on Unix, several windows can show one
 session with different fonts. The window that most recently had focus answers,
 and it stays the answering window while unfocused; before any window has had
-focus, the first attached window answers. When it detaches or disconnects,
-the next most recently focused window takes over. Windows report to the session
+focus, the first attached reporting window answers. When it detaches or
+disconnects, the next most recently focused window takes over. Windows report to the session
 host only if the host advertises the capability in its attach reply, so an
 older window or `odytty attach` client keeps working unchanged and is never
-the answering window. A session with no reporting window, such as a headless
-host, answers `DCS 0 + r ST`. Windows has no detached session host, so there
+the answering window. A window that loses its loaded face withdraws its report, and the next
+reporting window answers. A session with no reporting window, such as a
+headless host, answers `DCS 0 + r ST`. Windows has no detached session host, so there
 only a local pane answers.
 
 ### Paste Safety
@@ -2446,7 +2447,12 @@ per-drive process state.
 
 Opening uses `xdg-open` on Linux, `open` on macOS, or `explorer` on Windows,
 each with a scheme allowlist. OdyTTY passes the target as a single argument and
-never interpolates a path into a shell command line.
+never interpolates a path into a shell command line. On macOS a local file or
+directory first shows a confirmation with the full decoded path, with Cancel
+focused; a path detected relative to the pane's working directory opens only
+while that directory is still the verified local one. Linux and Windows open
+without a confirmation. A URL or path that soft-wraps onto further rows opens
+in full from any of its rows.
 
 ### Rebind Local Actions
 

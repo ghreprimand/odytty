@@ -879,8 +879,14 @@ auto-opened** (always an explicit modifier+click), only an allowlisted scheme
 opens (`http`, `https`, `file`, `mailto` - `ftp`/`ssh`/`git` are detected but
 not opened, and `javascript:` and friends never open), and the URL is passed as
 a direct argv vector to the platform opener with **no shell interpolation**.
-Detection is local-only and scans only the hovered row of the focused pane; an
-explicit OSC 8 hyperlink under the pointer always wins, so a cell is never
+Detection is local-only and scans only the line under the pointer in the
+focused pane. A URL that soft-wraps onto further rows is read across the whole
+wrapped line, so it opens in full from any of its rows and the armed underline
+covers every row; a hard line break ends the URL. At most 32 rows (fewer on very
+wide panes) are joined on each side of the pointer, and a URL that reaches
+past that bound or past the bottom of the viewport stays inert rather than
+opening a fragment. Wrapped paths under `interactive_paths` are read the same
+way. An explicit OSC 8 hyperlink under the pointer always wins, so a cell is never
 double-decorated. The URL, OSC 8 link, and path under the pointer are
 re-resolved after output changes the screen and again when a modifier+click
 acts, so text that changes under a stationary pointer never opens the target
@@ -974,9 +980,21 @@ dispatch:
 
 | Span | Action |
 |------|--------|
-| File, no `:line` | Linux: `xdg-open <abs>`; macOS: `open <abs>`; Windows: `explorer <abs>` |
+| File, no `:line` | Linux: `xdg-open <abs>`; macOS: `open <abs>` after confirmation (below); Windows: `explorer <abs>` |
 | File, `:line[:col]` | editor at that position (see below) |
-| Directory | Linux: `xdg-open <abs>`; macOS: `open <abs>`; Windows: `explorer <abs>` |
+| Directory | Linux: `xdg-open <abs>`; macOS: `open <abs>` after confirmation (below); Windows: `explorer <abs>` |
+
+**macOS confirmation.** On macOS, every terminal-originated local target sent
+to the system opener - a resolved path, a `file:` URL printed as text, or an
+OSC 8 `file:` link - first shows a confirmation with the full decoded
+destination, escaped so spaces, control characters, and invisible characters
+are visible. **Cancel** is focused by default, and closing the confirmation
+opens nothing. A path detected relative to the pane's reported working
+directory opens only while that directory is still the verified local one: a
+remote, reconnecting, or attached session, a foreground program other than the
+local shell, or a directory that changed since the path was detected opens
+nothing. An explicit editor (`:line` with an editor configured) and an Open
+With choice keep their direct routes. Linux and Windows do not confirm.
 
 "Copy Path" copies the absolute path; "Copy File" copies a `file://<abs>` URI as
 text (the clipboard is text-only - this pastes into file managers as a file

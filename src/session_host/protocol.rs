@@ -322,6 +322,11 @@ pub enum ClientFrame {
         size_millipx: u32,
         family: String,
     },
+    /// Optional extension (kind 106, empty payload): the view no longer has a
+    /// trustworthy font to report, so the host must stop answering font
+    /// queries from its last report. Sent only to a host that advertised
+    /// [`FONT_REPORT_CAPABILITY`], like [`ClientFrame::FontReport`].
+    FontWithdraw,
 }
 
 pub fn write_host_frame(writer: &mut impl Write, frame: &HostFrame) -> Result<(), ProtocolError> {
@@ -432,6 +437,7 @@ pub fn write_client_frame(
             payload.extend_from_slice(family.as_bytes());
             write_frame(writer, 105, &payload)
         }
+        ClientFrame::FontWithdraw => write_frame(writer, 106, &[]),
     }
 }
 
@@ -480,7 +486,7 @@ fn validate_client_frame_len(kind: u8, len: usize) -> Result<(), ProtocolError> 
             return Ok(());
         }
         102 => 8,
-        103 | 104 => 0,
+        103 | 104 | 106 => 0,
         105 => {
             // flags + size + family length, then at most the family bytes.
             if (7..=7 + MAX_FONT_REPORT_FAMILY).contains(&len) {
@@ -497,6 +503,7 @@ fn validate_client_frame_len(kind: u8, len: usize) -> Result<(), ProtocolError> 
             102 => "resize",
             103 => "detach",
             104 => "shutdown",
+            106 => "font withdraw",
             _ => unreachable!("validated client frame kind"),
         }))
     }
@@ -520,6 +527,8 @@ fn decode_client_frame(kind: u8, payload: Vec<u8>) -> Result<ClientFrame, Protoc
         104 if payload.is_empty() => Ok(ClientFrame::Shutdown),
         104 => Err(ProtocolError::InvalidPayload("shutdown")),
         105 => decode_font_report(&payload),
+        106 if payload.is_empty() => Ok(ClientFrame::FontWithdraw),
+        106 => Err(ProtocolError::InvalidPayload("font withdraw")),
         value => Err(ProtocolError::InvalidFrameKind(value)),
     }
 }

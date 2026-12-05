@@ -340,6 +340,23 @@ impl AttachClient {
         result
     }
 
+    /// Withdraw this view's font report from a host that advertised the
+    /// extension, without waiting, as [`Self::send_font_report`] does. `Ok` and
+    /// nothing sent for a host that did not advertise it.
+    pub(super) fn send_font_withdraw(&mut self) -> Result<()> {
+        if !self.font_ext {
+            return Ok(());
+        }
+        self.guard_not_poisoned()?;
+        let result = write_client_frame(
+            &mut NonBlockingSend(&self.stream),
+            &ClientFrame::FontWithdraw,
+        )
+        .context("write session-host font withdraw frame");
+        self.note_write_result(&result);
+        result
+    }
+
     /// A writer bounding the next whole frame by an absolute deadline.
     fn deadline_writer(&self) -> DeadlineWriter<'_> {
         DeadlineWriter::new(&self.stream, self.write_budget, self.write_budget)

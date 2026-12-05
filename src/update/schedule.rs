@@ -95,8 +95,9 @@ pub(crate) fn settle(store: &StateStore, reservation: &Reservation) -> Result<bo
 /// revoke), so the display side revalidates at every read and the revoke's
 /// ordered clear removes the written result afterwards.
 ///
-/// If the write fails the in-memory result is still reported and the next
-/// attempt is governed by the reservation that is already on disk.
+/// If the write fails the in-memory result is still reported, the caller
+/// releases the in-flight marker with [`settle`], and the next attempt is
+/// governed by the reservation's spent slot that is already on disk.
 pub(crate) fn record(
     store: &StateStore,
     reservation: &Reservation,

@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::super::host::{
-    ClientConnection, font_authority, record_font_report, sync_font_authority,
+    ClientConnection, font_authority, record_font_report, sync_font_authority, withdraw_font_report,
 };
 use super::*;
 use crate::session_host::protocol::{
@@ -41,6 +41,7 @@ fn raw_report(flags: u8, size: u32, declared: u16, family: &[u8]) -> Vec<u8> {
 #[test]
 fn font_report_frame_round_trips() {
     for frame in [
+        ClientFrame::FontWithdraw,
         report(true, 20_000, "Victor Mono"),
         report(false, 13_500, "JetBrains Mono"),
         report(true, 1_000, "é"),
@@ -78,6 +79,7 @@ fn hostile_font_reports_are_rejected_on_read() {
         ("short payload", raw_frame(105, &[1, 0, 0])),
         ("empty payload", raw_frame(105, &[])),
         ("huge declared frame", raw_frame(105, &vec![0; 4096])),
+        ("withdraw with a payload", raw_frame(106, &[0])),
     ];
     for (name, bytes) in cases {
         match read_client_frame(&mut bytes.as_slice()) {
@@ -248,6 +250,37 @@ fn a_legacy_view_never_becomes_authority() {
 }
 
 #[test]
+fn a_withdrawn_report_hands_authority_back_or_answers_unsupported() {
+    let (a, _pa) = connection(1);
+    let (b, _pb) = connection(2);
+    let mut clients = vec![a, b];
+    let mut terminal = Terminal::new(10, 4);
+    const QUERY: &[u8] = b"\x1bP+q6f64797474792d666f6e742d66616d696c79\x1b\\";
+    let mut ask = |clients: &[ClientConnection]| {
+        sync_font_authority(clients, &mut terminal);
+        terminal.advance(QUERY);
+        terminal.take_host_output()
+    };
+    record_font_report(&mut clients, 1, false, 20_000, "A");
+    record_font_report(&mut clients, 2, true, 21_000, "B");
+    assert_eq!(family_of(&clients).as_deref(), Some("B"));
+
+    // The focused owner loses its face: the other reporting view answers.
+    withdraw_font_report(&mut clients, 2);
+    assert_eq!(family_of(&clients).as_deref(), Some("A"));
+    assert_eq!(
+        ask(&clients),
+        b"\x1bP1+r6f64797474792d666f6e742d66616d696c79=41\x1b\\"
+    );
+
+    // The last reporting view withdraws too: unsupported, never stale.
+    withdraw_font_report(&mut clients, 1);
+    assert_eq!(family_of(&clients), None);
+    assert_eq!(ask(&clients), b"\x1bP0+r\x1b\\");
+    assert_eq!(clients.len(), 2, "withdrawing never detaches a view");
+}
+
+#[test]
 fn syncing_publishes_and_clears_the_terminal_report() {
     let (a, _pa) = connection(1);
     let mut clients = vec![a];
@@ -336,7 +369,7 @@ fn a_host_answers_the_font_query_from_the_reporting_views() {
     let config = host_config_with_sh(
         temp.path(),
         id,
-        &query_script(4, reply_len),
+        &query_script(5, reply_len),
         Duration::from_millis(300),
     );
     let socket_path = config.runtime_paths().expect("runtime paths").socket;
@@ -379,6 +412,11 @@ fn a_host_answers_the_font_query_from_the_reporting_views() {
         .expect("unfocus");
     second.send_input(b"\n").expect("round 3");
     assert_eq!(await_report(&mut first, 3), expected_reply("FamB", "24"));
+
+    // It loses its face and withdraws: the other reporting view answers.
+    second.send_font_withdraw().expect("withdraw");
+    second.send_input(b"\n").expect("round 4");
+    assert_eq!(await_report(&mut first, 4), expected_reply("FamA", "20"));
 
     first.detach().expect("detach first");
     second.detach().expect("detach second");

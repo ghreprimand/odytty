@@ -491,6 +491,13 @@ impl Terminal {
         self.screen.paragraph_context_rows(offset_rows, max_rows)
     }
 
+    /// The soft-wrapped rows below the viewport at `offset_rows` that continue
+    /// its bottom paragraph, at most `max_rows`; see
+    /// [`Screen::paragraph_rows_below`].
+    pub fn paragraph_rows_below(&self, offset_rows: usize, max_rows: usize) -> Vec<VisibleRow> {
+        self.screen.paragraph_rows_below(offset_rows, max_rows)
+    }
+
     /// Apply a decoded Phase 2 snapshot envelope into this terminal model.
     ///
     /// The parser is reset because the snapshot format stores terminal state,

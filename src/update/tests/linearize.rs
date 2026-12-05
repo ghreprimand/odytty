@@ -509,6 +509,27 @@ fn a_result_rejected_for_a_stale_epoch_releases_its_marker() {
 }
 
 #[test]
+fn a_result_that_cannot_be_written_still_releases_its_marker() {
+    // The result write fails once, inside the record transaction. The
+    // in-memory result is still reported, and the marker is released like
+    // every other request that ends without a recorded result.
+    let rig = rig_on();
+    let service = Arc::downgrade(&rig.service);
+    rig.service.set_hook(Stage::InsideRecord, move || {
+        if let Some(service) = service.upgrade() {
+            service.set_fail_point_once_for_test(FailPoint::Save);
+        }
+    });
+    rig.transport.push_release("v0.18.0");
+    assert!(
+        matches!(rig.service.check_auto(), CheckRun::Done(_)),
+        "the result is still reported"
+    );
+    assert_eq!(rig.state().latest, None, "nothing was recorded");
+    assert_marker_released(&rig, "record failed");
+}
+
+#[test]
 fn settling_leaves_a_later_reservations_marker_alone() {
     use crate::update::schedule;
     let rig = rig_on();

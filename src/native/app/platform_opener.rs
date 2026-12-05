@@ -221,6 +221,7 @@ mod tests {
             kind: FsKind::File,
             line: None,
             col: None,
+            cwd_base: None,
         }
     }
 
@@ -230,6 +231,7 @@ mod tests {
             kind: FsKind::Dir,
             line: None,
             col: None,
+            cwd_base: None,
         }
     }
 

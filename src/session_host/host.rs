@@ -881,6 +881,9 @@ fn drain_client_events(
                     family,
                 },
             ) => record_font_report(clients, *id, *focused, *size_millipx, family),
+            ClientEvent::Frame(id, ClientFrame::FontWithdraw) => {
+                withdraw_font_report(clients, *id);
+            }
             ClientEvent::Frame(_, ClientFrame::Shutdown) => {
                 // Whole-session kill. Keep processing so already-queued frames
                 // are handled, but flag the loop to tear down after this batch.
@@ -1005,6 +1008,15 @@ pub(super) fn record_font_report(
         size_millipx,
         focus_seq,
     });
+}
+
+/// Forget a client's font report: the view lost its trustworthy face, so it
+/// no longer answers font queries, and authority falls back to another
+/// reporting view or to unsupported. The view stays attached.
+pub(super) fn withdraw_font_report(clients: &mut [ClientConnection], id: u64) {
+    if let Some(client) = clients.iter_mut().find(|client| client.id == id) {
+        client.font = None;
+    }
 }
 
 /// The view that answers font queries: the most recently focused reporting

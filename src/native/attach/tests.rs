@@ -2013,25 +2013,63 @@ fn an_attached_window_publishes_its_font_and_focus_once_per_change() {
     // Live zoom changes the size.
     app.sync_font_report_with(report(24_000));
     // Focus loss alone is reported so the host retains this view as owner.
+    // The focus handler's own sync runs without a loaded face in this headless
+    // window, so it withdraws first; the explicit report then restores it.
     app.on_window_focus_changed_for_test(false);
     app.sync_font_report_with(report(24_000));
-    // No trustworthy face: nothing is invented.
+    // No trustworthy face: the earlier report is withdrawn, once, and
+    // nothing is invented.
+    app.sync_font_report_with(None);
     app.sync_font_report_with(None);
     app.close_all_sessions_for_test();
 
     let frames: Vec<ClientFrame> = join_within(host, "fake host")
         .into_iter()
-        .filter(|frame| matches!(frame, ClientFrame::FontReport { .. } | ClientFrame::Detach))
+        .filter(|frame| {
+            matches!(
+                frame,
+                ClientFrame::FontReport { .. } | ClientFrame::FontWithdraw | ClientFrame::Detach
+            )
+        })
         .collect();
     assert_eq!(
         frames,
         vec![
             font_report_frame(true, 20_000, "Victor Mono"),
             font_report_frame(true, 24_000, "Victor Mono"),
+            ClientFrame::FontWithdraw,
             font_report_frame(false, 24_000, "Victor Mono"),
+            ClientFrame::FontWithdraw,
             ClientFrame::Detach,
         ]
     );
+}
+
+#[test]
+fn an_attached_window_without_a_face_sends_nothing_to_withdraw() {
+    let id = "font-none";
+    let (base, host) = spawn_resolved_fake_host_hello(
+        id,
+        HostHello::accepted_with_font_report(),
+        snapshot_bytes(&Terminal::new(80, 24)),
+        collect_until_detach,
+    );
+    let mut app = build_attach_app(Dimensions::new(80, 24));
+    let (tx, _rx) = mpsc::channel();
+    app.attach_session_with_sink_for_test(Some(base.path()), id, ChannelSink(tx))
+        .expect("attach presents the hosted tab");
+    app.sync_font_report_with(None);
+    app.close_all_sessions_for_test();
+    let frames: Vec<ClientFrame> = join_within(host, "fake host")
+        .into_iter()
+        .filter(|frame| {
+            matches!(
+                frame,
+                ClientFrame::FontReport { .. } | ClientFrame::FontWithdraw
+            )
+        })
+        .collect();
+    assert_eq!(frames, Vec::<ClientFrame>::new());
 }
 
 #[test]

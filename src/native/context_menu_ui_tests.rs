@@ -45,6 +45,7 @@ fn resolved_file() -> Resolved {
         kind: crate::paths::FsKind::File,
         line: Some(42),
         col: Some(7),
+        cwd_base: None,
     }
 }
 
@@ -72,6 +73,7 @@ fn resolved_image() -> Resolved {
         kind: crate::paths::FsKind::File,
         line: None,
         col: None,
+        cwd_base: None,
     }
 }
 
@@ -670,6 +672,7 @@ fn open_with_hidden_for_a_directory_target() {
             kind: crate::paths::FsKind::Dir,
             line: None,
             col: None,
+            cwd_base: None,
         }),
     );
     let rows = m.rows();

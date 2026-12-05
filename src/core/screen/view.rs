@@ -1343,4 +1343,74 @@ impl Screen {
         };
         (rows, overflow)
     }
+
+    /// The physical rows directly below the visible viewport at scrollback
+    /// `offset_rows` that continue the paragraph its bottom row belongs to,
+    /// top to bottom: every returned row but the last soft-wraps, and the
+    /// last is the first row that does not or the `max_rows`th row. Empty at
+    /// the live tail (no rows below) or when the bottom visible row ends with
+    /// a hard line break. The rows below come from the same stream
+    /// [`Self::visible_search_rows`] windows over: the rest of the scrollback,
+    /// then the screen rows. Bounded: at most `max_rows` rows are projected.
+    /// Pure; never panics.
+    pub fn paragraph_rows_below(&self, offset_rows: usize, max_rows: usize) -> Vec<VisibleRow> {
+        let height = self.dimensions.rows;
+        let columns = self.dimensions.columns;
+        let scrollback_len = self.scrollback.physical_len(columns);
+        let offset = offset_rows.min(scrollback_len);
+        if offset == 0 || max_rows == 0 {
+            return Vec::new();
+        }
+        // Absolute index (scrollback rows first, then screen rows) of the
+        // viewport's bottom row and of the first row below it.
+        let window_start = scrollback_len - offset;
+        let bottom = window_start + height - 1;
+        let below = bottom + 1;
+        let continues = if bottom < scrollback_len {
+            self.scrollback
+                .physical_range(columns, bottom, 1)
+                .first()
+                .is_some_and(|line| line.wrapped)
+        } else {
+            self.rows
+                .get(bottom - scrollback_len)
+                .is_some_and(|line| line.wrapped)
+        };
+        let mut rows = Vec::new();
+        if !continues {
+            return rows;
+        }
+        // The scrollback part in one projection, then screen rows.
+        let from_scrollback = scrollback_len.saturating_sub(below).min(max_rows);
+        let mut candidates: Vec<VisibleRow> = self
+            .scrollback
+            .physical_range(columns, below.min(scrollback_len), from_scrollback)
+            .into_iter()
+            .map(|line| VisibleRow {
+                cells: line.cells,
+                wrapped: line.wrapped,
+                paragraph_bidi: line.paragraph_bidi,
+            })
+            .collect();
+        let screen_start = below.saturating_sub(scrollback_len);
+        candidates.extend(
+            self.rows
+                .iter()
+                .skip(screen_start)
+                .take(max_rows - candidates.len())
+                .map(|line| VisibleRow {
+                    cells: line.cells.clone(),
+                    wrapped: line.wrapped,
+                    paragraph_bidi: line.paragraph_bidi,
+                }),
+        );
+        for row in candidates {
+            let wrapped = row.wrapped;
+            rows.push(row);
+            if !wrapped {
+                break;
+            }
+        }
+        rows
+    }
 }

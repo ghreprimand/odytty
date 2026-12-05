@@ -650,3 +650,19 @@ mod shm {
         }
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn temp_root_sibling_prefix_is_not_admitted_or_deleted() {
+    let fixture = FixtureDir::new("sibling-prefix");
+    let root = fixture.child_dir("allowed");
+    let sibling = fixture.child_dir("allowed-extra");
+    let file = sibling.join("tty-graphics-protocol-sibling.dat");
+    std::fs::write(&file, ADMITTED).unwrap();
+    let _roots = test_hooks::restrict_roots(&[&root]);
+    assert_eq!(
+        transport::read_temp_transport(&path_bytes(&file), 4096),
+        Err(TransportError::PathNotAllowed)
+    );
+    assert_eq!(std::fs::read(&file).unwrap(), ADMITTED);
+}

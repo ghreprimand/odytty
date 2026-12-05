@@ -237,6 +237,10 @@ pub(crate) struct StateStore {
 const LOCK_TRIES: u32 = 3;
 const LOCK_DELAY: Duration = Duration::from_millis(100);
 
+/// Flag bit on a stored fail point: fail once, then clear.
+#[cfg(test)]
+const FAIL_ONCE: u8 = 0x80;
+
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FailPoint {
@@ -284,9 +288,23 @@ impl StateStore {
             .store(point as u8, std::sync::atomic::Ordering::SeqCst);
     }
 
+    /// Fail at `point` once, then behave normally again.
+    #[cfg(test)]
+    pub(crate) fn set_fail_point_once(&self, point: FailPoint) {
+        self.fail
+            .store(point as u8 | FAIL_ONCE, std::sync::atomic::Ordering::SeqCst);
+    }
+
     #[cfg(test)]
     fn failing(&self, point: FailPoint) -> bool {
-        self.fail.load(std::sync::atomic::Ordering::SeqCst) == point as u8
+        use std::sync::atomic::Ordering::SeqCst;
+        let armed = self.fail.load(SeqCst);
+        if armed == point as u8 {
+            return true;
+        }
+        // A one-shot point fails only the first caller that reaches it.
+        armed == point as u8 | FAIL_ONCE
+            && self.fail.compare_exchange(armed, 0, SeqCst, SeqCst).is_ok()
     }
 
     /// Take the cross-process lock: up to the configured tries, then fail. The

@@ -275,3 +275,34 @@ fn a_manual_check_with_automatic_checks_off_is_unaffected_by_the_clear() {
     // Nothing is cached for display while automatic checks are off.
     assert_eq!(rig.service.cached_newer(), None);
 }
+
+#[test]
+fn a_late_recorded_result_cannot_forgive_a_newer_failed_clear() {
+    // The result is written, then checks are turned off and the clear that
+    // should remove it fails, all before the worker forgives earlier failed
+    // clears. The worker must not erase the newer failure, or the stale result
+    // would show again once checks are back on.
+    let rig = rig_on();
+    let service = Arc::downgrade(&rig.service);
+    rig.service.set_hook(Stage::BeforeTrustReset, move || {
+        let Some(service) = service.upgrade() else {
+            return;
+        };
+        service.set_fail_point_for_test(FailPoint::Load);
+        service.revoke();
+        service.wait_for_clear_for_test();
+        service.set_fail_point_for_test(FailPoint::None);
+    });
+    rig.transport.push_release("v0.18.0");
+    let _ = rig.service.check_auto();
+    assert_eq!(
+        rig.state().latest,
+        Some(Version::new(0, 18, 0)),
+        "the result was written and the clear failed to remove it"
+    );
+    assert_eq!(
+        rig.service.cached_newer(),
+        None,
+        "the failed clear keeps the stale result hidden"
+    );
+}

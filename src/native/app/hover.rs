@@ -27,63 +27,102 @@ impl ButtonGates {
     }
 }
 
-/// One hovered row as path-scanner text plus the map back to its cells. Each
-/// owner cell contributes its base character and every retained scalar, so a
-/// decomposed accent or script cluster in a filename reaches the scanner
-/// intact. Wide-glyph tails and layout padding contribute nothing: they are
-/// not text.
+mod line;
+
+pub(in crate::native) use line::HoveredLine;
+#[cfg(test)]
+pub(in crate::native) use line::max_rows_each_side;
+
+/// A hovered logical line read for path resolution: its rows and its text.
+pub(super) struct HoveredPathLine {
+    pub(super) rows: HoveredLine,
+    pub(super) text: HoveredRow,
+}
+
+/// One hovered logical line as path-scanner text plus the map back to its
+/// cells. Each owner cell contributes its base character and every retained
+/// scalar, so a decomposed accent or script cluster in a filename reaches the
+/// scanner intact. Wide-glyph tails and layout padding contribute nothing:
+/// they are not text. Soft-wrapped rows join with no separator, as the
+/// terminal printed them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct HoveredRow {
     pub(super) text: String,
-    /// `(byte offset in text, first column, columns)` for each owner, in order.
-    owners: Vec<(usize, usize, usize)>,
+    /// `(byte offset in text, row, first column, columns)` for each owner, in
+    /// order. `row` indexes the joined rows.
+    owners: Vec<(usize, usize, usize, usize)>,
 }
 
 impl HoveredRow {
+    #[cfg(test)]
     pub(super) fn from_cells(cells: &[crate::core::Cell]) -> Self {
+        Self::from_rows([cells])
+    }
+
+    pub(super) fn from_rows<'a>(rows: impl IntoIterator<Item = &'a [crate::core::Cell]>) -> Self {
         let mut text = String::new();
         let mut owners = Vec::new();
-        for (column, cell) in cells.iter().enumerate() {
-            if cell.wide_continuation || cell.layout_padding {
-                continue;
+        for (row, cells) in rows.into_iter().enumerate() {
+            for (column, cell) in cells.iter().enumerate() {
+                if cell.wide_continuation || cell.layout_padding {
+                    continue;
+                }
+                let width = if cells
+                    .get(column + 1)
+                    .is_some_and(|next| next.wide_continuation)
+                {
+                    2
+                } else {
+                    1
+                };
+                owners.push((text.len(), row, column, width));
+                text.extend(crate::selection::cell_grapheme_chars(cell));
             }
-            let width = if cells
-                .get(column + 1)
-                .is_some_and(|next| next.wide_continuation)
-            {
-                2
-            } else {
-                1
-            };
-            owners.push((text.len(), column, width));
-            text.extend(crate::selection::cell_grapheme_chars(cell));
         }
         Self { text, owners }
     }
 
-    /// The byte offset of the owner drawn at `column`, including a wide
-    /// glyph's tail column. `None` for padding or a column past the row.
-    pub(super) fn byte_at_column(&self, column: usize) -> Option<usize> {
+    /// The byte offset of the owner drawn at `column` of joined row `row`,
+    /// including a wide glyph's tail column. `None` for padding or a column
+    /// past the row.
+    pub(super) fn byte_at(&self, row: usize, column: usize) -> Option<usize> {
         self.owners
             .iter()
-            .find(|(_, first, width)| (*first..first + width).contains(&column))
-            .map(|(byte, _, _)| *byte)
+            .find(|(_, r, first, width)| *r == row && (*first..first + width).contains(&column))
+            .map(|(byte, _, _, _)| *byte)
     }
 
-    /// The cell range `[start, end)` covering the owners whose text overlaps
-    /// the byte range `[start, end)`.
-    pub(super) fn cell_span(&self, start: usize, end: usize) -> Option<(usize, usize)> {
+    /// The cells covering the owners whose text overlaps the byte range
+    /// `[start, end)`: the first owner's `(row, column)` and the
+    /// `(row, column)` one past the last owner's last cell.
+    pub(super) fn cell_span(
+        &self,
+        start: usize,
+        end: usize,
+    ) -> Option<(crate::core::AbsolutePoint, crate::core::AbsolutePoint)> {
         let first = self
             .owners
             .iter()
-            .rposition(|(byte, _, _)| *byte <= start)?;
-        let last = self.owners.iter().rposition(|(byte, _, _)| *byte < end)?;
+            .rposition(|(byte, _, _, _)| *byte <= start)?;
+        let last = self
+            .owners
+            .iter()
+            .rposition(|(byte, _, _, _)| *byte < end)?;
         if last < first {
             return None;
         }
-        let (_, start_column, _) = self.owners[first];
-        let (_, last_column, last_width) = self.owners[last];
-        Some((start_column, last_column + last_width))
+        let (_, start_row, start_column, _) = self.owners[first];
+        let (_, end_row, last_column, last_width) = self.owners[last];
+        Some((
+            crate::core::AbsolutePoint {
+                row: start_row,
+                column: start_column,
+            },
+            crate::core::AbsolutePoint {
+                row: end_row,
+                column: last_column + last_width,
+            },
+        ))
     }
 }
 
@@ -241,7 +280,7 @@ impl App {
         let probe_key = row.as_ref().map(|(cell, (line, cwd))| {
             use std::hash::{Hash, Hasher};
             let mut digest = std::collections::hash_map::DefaultHasher::new();
-            line.text.hash(&mut digest);
+            line.text.text.hash(&mut digest);
             cwd.hash(&mut digest);
             (
                 *cell,
@@ -318,13 +357,16 @@ impl App {
     }
 
     /// Find the bare (non-OSC-8) URL under the pointer cell and its visible-cell
-    /// span. Runs the shared, tested [`crate::hints`] URL scanner over the single
-    /// hovered row, picks the match covering the pointer column, and keeps it
-    /// only when its scheme is openable ([`openable_hyperlink_uri`]). Returns
-    /// `None` when no URL sits under the pointer, when the scheme is not openable
-    /// (e.g. `ftp`/`ssh` are detected but not opened), or when the hovered cell
-    /// already carries an OSC 8 hyperlink - that explicit path wins, so a cell is
-    /// never double-decorated. One terminal lock, no filesystem or network access.
+    /// span. Runs the shared, tested [`crate::hints`] URL scanner over the
+    /// soft-wrapped logical line holding the hovered row ([`HoveredLine`]), so a
+    /// URL that wraps onto several rows resolves in full from any of them, picks
+    /// the match covering the pointer cell, and keeps it only when its scheme is
+    /// openable ([`openable_hyperlink_uri`]). Returns `None` when no URL sits
+    /// under the pointer, when the scheme is not openable (e.g. `ftp`/`ssh` are
+    /// detected but not opened), when the match reaches past the bounded join
+    /// (it may be a fragment), or when the hovered cell already carries an OSC 8
+    /// hyperlink - that explicit path wins, so a cell is never double-decorated.
+    /// One terminal lock, no filesystem or network access.
     pub(super) fn resolved_hovered_url_with_cells(
         &self,
     ) -> Option<(String, super::click_hint::HoverPathCells)> {
@@ -332,40 +374,35 @@ impl App {
         if point.row >= self.grid.rows || point.column >= self.grid.columns {
             return None;
         }
-        let terminal = crate::native::lock_recover(&self.terminal);
-        let snapshot = terminal.snapshot_with_scrollback(self.viewport.offset());
-        let cols = snapshot.dimensions.columns;
-        if cols == 0 || point.row >= snapshot.dimensions.rows {
-            return None;
-        }
-        let start = point.row * cols;
-        let row_cells = snapshot.cells.get(start..start + cols)?;
+        let line = {
+            let terminal = crate::native::lock_recover(&self.terminal);
+            HoveredLine::read(&terminal, self.viewport.offset(), point.row)?
+        };
         // OSC 8 wins: an explicit hyperlink under the pointer is handled by the
         // OSC 8 path, so never light the bare-URL decoration on the same cell.
-        if row_cells
-            .get(point.column)
+        if line
+            .cell(point.row, point.column)
             .and_then(|cell| cell.attrs.hyperlink)
             .is_some()
         {
             return None;
         }
-        let rows = [crate::core::SearchRow {
-            cells: row_cells,
-            wrapped: false,
-        }];
-        let matched = crate::hints::scan(&rows, crate::hints::HintKinds::URLS)
+        let pointer = crate::core::AbsolutePoint {
+            row: line.index_of(point.row)?,
+            column: point.column,
+        };
+        let key = |p: crate::core::AbsolutePoint| (p.row, p.column);
+        let matched = crate::hints::scan(&line.search_rows(), crate::hints::HintKinds::URLS)
             .into_iter()
-            .find(|m| {
-                m.start.row == 0 && m.start.column <= point.column && point.column <= m.end.column
-            })?;
-        if !openable_hyperlink_uri(&matched.text) {
+            .find(|m| key(m.start) <= key(pointer) && key(pointer) <= key(m.end))?;
+        if line.reaches_cut(matched.start, matched.end) || !openable_hyperlink_uri(&matched.text) {
             return None;
         }
-        let cells = super::click_hint::HoverPathCells {
-            row: point.row,
-            start: matched.start.column,
-            end: matched.end.column + 1,
+        let end = crate::core::AbsolutePoint {
+            row: matched.end.row,
+            column: matched.end.column + 1,
         };
+        let cells = line.viewport_span(matched.start, end)?;
         Some((matched.text, cells))
     }
 
@@ -383,14 +420,17 @@ impl App {
         self.resolve_path_in_row(point, &line, cwd.as_deref())
     }
 
-    /// Resolve the path span under `point` in the already-read row `line`.
+    /// Resolve the path span under `point` in the already-read logical line
+    /// `line`.
     fn resolve_path_in_row(
         &self,
         point: CellPoint,
-        line: &HoveredRow,
+        line: &HoveredPathLine,
         cwd: Option<&str>,
     ) -> Option<(crate::paths::Resolved, super::click_hint::HoverPathCells)> {
-        let target = line.byte_at_column(point.column)?;
+        let target = line
+            .text
+            .byte_at(line.rows.index_of(point.row)?, point.column)?;
         let options = crate::paths::DetectionOptions {
             barewords: self.settings.interactive_paths_barewords,
         };
@@ -402,18 +442,25 @@ impl App {
         // over `notes.txt`) while prose runs that name no real file stay inert.
         // The single hovered token is always among the candidates, so a spaceless
         // filename resolves byte-identically to the previous single-span path.
-        for span in crate::paths::detect_path_candidates_at(&line.text, target, options) {
+        // A candidate that reaches past the bounded join may be a fragment of a
+        // longer name, so it is skipped before any probe.
+        for span in crate::paths::detect_path_candidates_at(&line.text.text, target, options) {
+            let Some((start, end)) = line.text.cell_span(span.start, span.end) else {
+                continue;
+            };
+            let last = crate::core::AbsolutePoint {
+                row: end.row,
+                column: end.column.saturating_sub(1),
+            };
+            if line.rows.reaches_cut(start, last) {
+                continue;
+            }
             let Some(resolved) = self.classify_hovered_path(&span, cwd, self.home_dir.as_deref())
             else {
                 continue;
             };
-            let Some((start, end)) = line.cell_span(span.start, span.end) else {
+            let Some(cells) = line.rows.viewport_span(start, end) else {
                 continue;
-            };
-            let cells = super::click_hint::HoverPathCells {
-                row: point.row,
-                start,
-                end,
             };
             return Some((resolved, cells));
         }
@@ -446,25 +493,23 @@ impl App {
         }
     }
 
-    /// Single-lock fetch of the row text under `point` plus the pane's OSC 7
-    /// working directory. Mirrors [`Self::visible_cell_hyperlink`]'s one-lock
-    /// structure: the row string and the cwd both come from the same `terminal`
-    /// lock. The row keeps every cell's retained scalars (see [`HoveredRow`]).
-    fn hovered_row_text_and_cwd(&self, point: CellPoint) -> Option<(HoveredRow, Option<String>)> {
+    /// Single-lock fetch of the soft-wrapped logical line under `point` (see
+    /// [`HoveredLine`]) plus the pane's OSC 7 working directory. Mirrors
+    /// [`Self::visible_cell_hyperlink`]'s one-lock structure: the rows and the
+    /// cwd both come from the same `terminal` lock. The text keeps every cell's
+    /// retained scalars (see [`HoveredRow`]).
+    fn hovered_row_text_and_cwd(
+        &self,
+        point: CellPoint,
+    ) -> Option<(HoveredPathLine, Option<String>)> {
         if point.row >= self.grid.rows || point.column >= self.grid.columns {
             return None;
         }
         let terminal = crate::native::lock_recover(&self.terminal);
-        let snapshot = terminal.snapshot_with_scrollback(self.viewport.offset());
-        let cols = snapshot.dimensions.columns;
-        if point.row >= snapshot.dimensions.rows {
-            return None;
-        }
-        let start = point.row * cols;
-        let row = snapshot.cells.get(start..start + cols)?;
-        let line = HoveredRow::from_cells(row);
+        let rows = HoveredLine::read(&terminal, self.viewport.offset(), point.row)?;
+        let text = HoveredRow::from_rows(rows.rows.iter().map(|row| row.cells.as_slice()));
         let cwd = terminal.current_working_directory().map(str::to_owned);
-        Some((line, cwd))
+        Some((HoveredPathLine { rows, text }, cwd))
     }
 
     /// Stat-gate a candidate span through the production probe. Split on

@@ -260,6 +260,8 @@ pub(crate) enum Stage {
     InsideRecord,
     /// Inside the record transaction, acceptance passed, before the write.
     AfterAccept,
+    /// A result was recorded, before a failed earlier clear is forgiven.
+    BeforeTrustReset,
     /// Record transaction finished, before the result is handed back.
     AfterRecord,
     /// A cache clear worker is about to take the state lock.
@@ -704,17 +706,32 @@ impl UpdateService {
         match schedule::record(&self.store, &reservation, &attempt, finished_at, &accept) {
             Ok(true) => {
                 if policy::refreshes_cache(trigger, reservation.auto_on, &attempt) {
+                    self.stage(Stage::BeforeTrustReset);
                     // The store took a write and now holds this fresh result,
                     // so a clear that failed earlier no longer leaves a stale
-                    // one to hide.
-                    self.clear.lock().failed = false;
+                    // one to hide. Only while this request's permit is still
+                    // current: a revoke after the write asks for a newer
+                    // clear, and its failure must keep this result hidden.
+                    // The clear lock is held across the check, so a revoke
+                    // either bumps the generation first (no reset) or queues
+                    // its clear after the reset.
+                    let mut queue = self.clear.lock();
+                    if self.gate.is_current(&permit) {
+                        queue.failed = false;
+                    }
                 }
             }
             Ok(false) => {
                 self.settle_dropped(&reservation);
                 return Finished::untagged(CheckRun::Dropped);
             }
-            Err(_) => self.note_denial(Denial::StateUnavailable),
+            Err(_) => {
+                // Nothing was recorded. The in-memory result is still
+                // reported, and the marker is released like every other
+                // request that ends without a recorded result.
+                self.note_denial(Denial::StateUnavailable);
+                self.settle_dropped(&reservation);
+            }
         }
         self.stage(Stage::AfterRecord);
         let result = attempt.map(|latest| match latest {
@@ -1056,6 +1073,12 @@ impl UpdateService {
     #[cfg_attr(not(feature = "update-check"), allow(dead_code))]
     pub(crate) fn set_fail_point_for_test(&self, point: super::state::FailPoint) {
         self.store.set_fail_point(point);
+    }
+
+    #[cfg(test)]
+    #[cfg_attr(not(feature = "update-check"), allow(dead_code))]
+    pub(crate) fn set_fail_point_once_for_test(&self, point: super::state::FailPoint) {
+        self.store.set_fail_point_once(point);
     }
 
     #[cfg(test)]

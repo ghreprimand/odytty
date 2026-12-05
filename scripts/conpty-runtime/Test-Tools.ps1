@@ -22,6 +22,12 @@ foreach ($pins in @(@(),@('bad','pin'),@(('A'*64),('A'*64)),@(('A'*64),('B'*64),
  Require $rejected 'test_invalid_author_pins'
 }
 Require (@(Get-NugetDiagnostics 'NU3034 NU3018 NU3034').Count -eq 2) 'test_diagnostic_codes'
+$cms=[byte[]]@(0x30,3,2,1,1,0,0,0)
+Require ([Convert]::ToHexString((Get-RuntimeCmsBytes $cms)) -ceq '3003020101') 'test_cms_zero_padding'
+$cms[-1]=1
+$paddingFailure=''
+try { [void](Get-RuntimeCmsBytes $cms) } catch { $paddingFailure=$_.Exception.Message }
+Require ($paddingFailure -ceq 'runtime_timestamp_pe_padding') 'test_cms_nonzero_padding'
 # An expired self-signed certificate has no revocation URLs and needs no network.
 $key=[Security.Cryptography.RSA]::Create(2048)
 try {
@@ -51,6 +57,21 @@ foreach ($case in @(
  Require (-not (Test-RuntimeTimestampExpiry @case)) 'test_timestamp_rejects_other_chain_errors'
 }
 $exe=(Get-Process -Id $PID).Path
+$fixture=Join-Path ([IO.Path]::GetTempPath()) ('conpty-prepare-'+[guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($fixture)
+try {
+ foreach ($name in @('Prepare.ps1','Process.ps1')) {
+  Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $fixture
+ }
+ foreach ($case in @(
+  @('throw [IO.IOException]::new("localized detail C:\\fixture-private\\certificate")','runtime_unexpected_verifier'),
+  @('Require $false ''runtime_timestamp_decode''','runtime_timestamp_decode')
+ )) {
+  [IO.File]::WriteAllText((Join-Path $fixture 'Verify.ps1'),$case[0])
+  $result=Owned-Run $exe @('-NoLogo','-NoProfile','-NonInteractive','-File',(Join-Path $fixture 'Prepare.ps1'),'-Destination',(Join-Path $fixture 'output')) $fixture 15 4096
+  Require ($result.Code -eq 1 -and $result.Out -ceq '' -and $result.Err.Trim() -ceq $case[1]) 'test_prepare_diagnostic_output'
+ }
+} finally { Remove-Item -LiteralPath $fixture -Recurse -Force }
 $result=Owned-Run $exe @('-NoLogo','-NoProfile','-NonInteractive','-Command','[Console]::Out.Write("owned"); [Console]::Error.Write("error"); exit 7') $PSScriptRoot 15 1024
 Require ($result.Code -eq 7 -and $result.Out -ceq 'owned' -and $result.Err -ceq 'error') 'test_owned_streams'
 foreach ($script in @('[Console]::Write("x"*2048)','Start-Sleep -Seconds 10')) {

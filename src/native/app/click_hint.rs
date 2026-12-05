@@ -232,17 +232,54 @@ impl ClickHintState {
     }
 }
 
-/// The cell span (visible coordinates) of a hovered, resolved interactive path,
-/// captured alongside `hovered_path` so the armed underline can decorate exactly
-/// those cells without re-scanning the row at paint time.
+/// The cell span (visible coordinates) of a hovered, resolved interactive path
+/// or bare URL, captured alongside `hovered_path` / `hovered_url` so the armed
+/// underline can decorate exactly those cells without re-scanning at paint
+/// time. A target that soft-wraps spans several rows: it runs from `start` on
+/// `row` to the end of each row in between, and ends before `end` on
+/// `end_row`. A single-row span has `end_row == row`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(in crate::native) struct HoverPathCells {
-    /// Visible row index of the hovered span.
+    /// Visible row index where the span starts.
     pub(in crate::native) row: usize,
-    /// First column of the span (inclusive).
+    /// First column of the span on `row` (inclusive).
     pub(in crate::native) start: usize,
-    /// One past the last column of the span (exclusive).
+    /// Visible row index where the span ends (`>= row`).
+    pub(in crate::native) end_row: usize,
+    /// One past the last column of the span on `end_row` (exclusive).
     pub(in crate::native) end: usize,
+}
+
+impl HoverPathCells {
+    /// A span on one row, `[start, end)`.
+    #[cfg(test)]
+    pub(in crate::native) fn single_row(row: usize, start: usize, end: usize) -> Self {
+        Self {
+            row,
+            start,
+            end_row: row,
+            end,
+        }
+    }
+
+    /// The `[start, end)` column range the span covers on visible row `row`
+    /// in a grid `columns` wide, or `None` when the span does not reach it.
+    pub(in crate::native) fn columns_on_row(
+        &self,
+        row: usize,
+        columns: usize,
+    ) -> Option<(usize, usize)> {
+        if row < self.row || row > self.end_row {
+            return None;
+        }
+        let start = if row == self.row { self.start } else { 0 };
+        let end = if row == self.end_row {
+            self.end.min(columns)
+        } else {
+            columns
+        };
+        (start < end).then_some((start, end))
+    }
 }
 
 impl App {
@@ -291,6 +328,7 @@ impl App {
             Some(cells) => OverlayFragment::ArmedPath {
                 row: cells.row,
                 start: cells.start,
+                end_row: cells.end_row,
                 end: cells.end,
             },
             None => OverlayFragment::Inert,
@@ -306,13 +344,22 @@ impl App {
             return;
         };
         let columns = snapshot.dimensions.columns;
-        if columns == 0 || cells.row >= snapshot.dimensions.rows {
+        if columns == 0 {
             return;
         }
-        let base = cells.row * columns;
-        for column in cells.start..cells.end.min(columns) {
-            if let Some(cell) = snapshot.cells.get_mut(base + column) {
-                cell.attrs.set_underline(true);
+        // A soft-wrapped target underlines every row it occupies.
+        let last_row = cells
+            .end_row
+            .min(snapshot.dimensions.rows.saturating_sub(1));
+        for row in cells.row..=last_row {
+            let Some((start, end)) = cells.columns_on_row(row, columns) else {
+                continue;
+            };
+            let base = row * columns;
+            for column in start..end {
+                if let Some(cell) = snapshot.cells.get_mut(base + column) {
+                    cell.attrs.set_underline(true);
+                }
             }
         }
     }

@@ -114,3 +114,24 @@ fn empty_scrollback_any_offset_is_the_visible_screen() {
     assert_eq!(row_text(&terminal.visible_search_rows(0)), ["hi", "yo"]);
     assert_eq!(row_text(&terminal.visible_search_rows(7)), ["hi", "yo"]);
 }
+
+#[test]
+fn paragraph_rows_below_continue_the_bottom_row_within_the_bound() {
+    // Width 5, height 2: "p0", then "abcdefghijkl" (three rows, the first two
+    // soft-wrapped), then "z1" and "z2". Six rows, four in scrollback.
+    let mut terminal = Terminal::new(5, 2);
+    terminal.advance(b"p0\r\nabcdefghijkl\r\nz1\r\nz2");
+    // Offset 4 shows "p0" and "abcde": the two continuation rows are below.
+    assert_eq!(
+        row_text(&terminal.paragraph_rows_below(4, 8)),
+        ["fghij", "kl"]
+    );
+    // The bound stops the projection, leaving the last row still wrapped.
+    let bounded = terminal.paragraph_rows_below(4, 1);
+    assert_eq!(row_text(&bounded), ["fghij"]);
+    assert!(bounded[0].wrapped);
+    // A bottom row ending with a hard break has nothing below to join.
+    assert!(terminal.paragraph_rows_below(2, 8).is_empty());
+    // The live tail has no rows below.
+    assert!(terminal.paragraph_rows_below(0, 8).is_empty());
+}

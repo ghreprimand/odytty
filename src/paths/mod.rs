@@ -53,6 +53,11 @@ pub struct Resolved {
     pub line: Option<u32>,
     /// Column number carried over from the span's `:line:col` suffix.
     pub col: Option<u32>,
+    /// The working directory a relative span was joined onto, as reported by
+    /// the terminal (OSC 7). `None` for an absolute or home-relative span. An
+    /// opener that must not trust terminal-reported state checks it against a
+    /// verified local working directory before opening.
+    pub cwd_base: Option<String>,
 }
 
 /// The stat-gate seam. Production wires this to a `std::fs::symlink_metadata`
@@ -123,7 +128,7 @@ pub fn resolve(
     home: Option<&str>,
     probe: &impl ResolveProbe,
 ) -> Option<Resolved> {
-    let abs = make_absolute(&span.raw, cwd, home)?;
+    let (abs, cwd_relative) = make_absolute(&span.raw, cwd, home)?;
     let canon = lexical_canonicalize(&abs);
     let kind = probe.classify(&canon)?;
     Some(Resolved {
@@ -131,21 +136,23 @@ pub fn resolve(
         kind,
         line: span.line,
         col: span.col,
+        cwd_base: cwd.filter(|_| cwd_relative).map(str::to_owned),
     })
 }
 
-/// Turn a raw path body into an (un-canonicalized) absolute path string, or
-/// `None` when the needed base (cwd/home) is absent.
-fn make_absolute(raw: &str, cwd: Option<&str>, home: Option<&str>) -> Option<String> {
+/// Turn a raw path body into an (un-canonicalized) absolute path string, and
+/// whether it was joined onto `cwd`, or `None` when the needed base (cwd/home)
+/// is absent.
+fn make_absolute(raw: &str, cwd: Option<&str>, home: Option<&str>) -> Option<(String, bool)> {
     if raw.starts_with('/') {
-        return Some(raw.to_owned());
+        return Some((raw.to_owned(), false));
     }
     if raw == "~" {
-        return Some(home?.to_owned());
+        return Some((home?.to_owned(), false));
     }
     if let Some(rest) = raw.strip_prefix("~/") {
         let home = home?.trim_end_matches('/');
-        return Some(format!("{home}/{rest}"));
+        return Some((format!("{home}/{rest}"), false));
     }
     // Windows-absolute (`C:\…`, `C:/…`, UNC `\\…`): already rooted - must NOT be
     // joined onto cwd, or a detected `C:\src` would wrongly become
@@ -155,13 +162,13 @@ fn make_absolute(raw: &str, cwd: Option<&str>, home: Option<&str>) -> Option<Str
     #[cfg(windows)]
     {
         if is_windows_absolute(raw) {
-            return Some(raw.to_owned());
+            return Some((raw.to_owned(), false));
         }
     }
     // Relative (`./`, `../`, bare `dir/file`): join onto cwd; canonicalization
     // collapses the `.`/`..` components.
     let cwd = cwd?.trim_end_matches('/');
-    Some(format!("{cwd}/{raw}"))
+    Some((format!("{cwd}/{raw}"), true))
 }
 
 /// Whether `raw` is a Windows-absolute path: drive-absolute (`C:\…` / `C:/…`) or

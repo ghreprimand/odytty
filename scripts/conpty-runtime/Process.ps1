@@ -1,5 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
-function Require([bool]$Condition,[string]$Reason) { if (-not $Condition) { throw $Reason } }
+function Require([bool]$Condition,[string]$Reason) {
+ if ($Condition) { return }
+ $errorRecord=[InvalidOperationException]::new($Reason)
+ $errorRecord.Data['OdyTTYCheckReason']=$Reason
+ throw $errorRecord
+}
 function Hash([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
 # Every launched process is owned. Drain both streams concurrently in fixed
 # chunks; retain at most the explicit bound, then kill rather than buffer more.
@@ -144,7 +149,7 @@ function Owned-Run([string]$Exe,[string[]]$Arguments,[string]$Working,[int]$Seco
 
  } catch {
   $known=@('process_start','owned_kill_timeout','external_watchdog','output_cap','owned_finally_kill_timeout')
-  if ($_.Exception.Message -cin $known) { throw $_.Exception.Message }
-  throw (Process-ErrorReason $operation $_.Exception)
+  if ($_.Exception.Message -cin $known) { Require $false $_.Exception.Message }
+  Require $false (Process-ErrorReason $operation $_.Exception)
  }
 }

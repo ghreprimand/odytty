@@ -1419,6 +1419,7 @@ fn context_menu_file_items_emit_path_outcomes() {
         kind: crate::paths::FsKind::File,
         line: Some(42),
         col: Some(7),
+        cwd_base: None,
     };
     // Path-scoped visible order: Open(0) / Open With…(1) / CopyPath(2) /
     // CopyFile(3) / Reveal(4) for a non-image file, then pinned text

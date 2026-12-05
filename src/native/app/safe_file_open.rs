@@ -149,26 +149,7 @@ impl super::App {
                 scheme.eq_ignore_ascii_case("file") && !path.starts_with('/')
             });
         let cwd = if needs_cwd {
-            let session = self.sessions.active();
-            let remote = session.remote_destination.is_some()
-                || session.reconnect.is_some()
-                || session.upload.is_some()
-                || session.attached_session_id.is_some();
-            // A plain SSH command need not have an integrated remote marker.
-            // Only an idle, positively identified local launch shell may supply
-            // cwd; unknown and foreground jobs fail closed.
-            let trusted_local = !remote && self.file_drop_shell().is_ok();
-            #[cfg(test)]
-            let trusted_local = self
-                .test_local_cwd_trusted
-                .map_or(trusted_local, |v| !remote && v);
-            if trusted_local {
-                crate::native::lock_recover(&self.terminal)
-                    .current_working_directory()
-                    .map(str::to_owned)
-            } else {
-                None
-            }
+            self.verified_local_cwd()
         } else {
             None
         };
@@ -187,7 +168,34 @@ impl super::App {
         }
     }
 
-    /// Apply the same policy to the resolved-path default opener.
+    /// The pane's OSC 7 working directory, but only when it can be trusted as
+    /// a local path: the session is not remote, reconnecting, uploading, or
+    /// attached, and its foreground is an idle, positively identified local
+    /// launch shell. Unknown and foreground jobs fail closed.
+    fn verified_local_cwd(&self) -> Option<String> {
+        let session = self.sessions.active();
+        let remote = session.remote_destination.is_some()
+            || session.reconnect.is_some()
+            || session.upload.is_some()
+            || session.attached_session_id.is_some();
+        // A plain SSH command need not have an integrated remote marker.
+        let trusted_local = !remote && self.file_drop_shell().is_ok();
+        #[cfg(test)]
+        let trusted_local = self
+            .test_local_cwd_trusted
+            .map_or(trusted_local, |v| !remote && v);
+        if !trusted_local {
+            return None;
+        }
+        crate::native::lock_recover(&self.terminal)
+            .current_working_directory()
+            .map(str::to_owned)
+    }
+
+    /// Apply the same policy to the resolved-path default opener. On macOS a
+    /// path detected relative to the terminal-reported working directory opens
+    /// only when that directory is still the verified local one, as for a
+    /// relative file URI; an explicit editor or app choice is unchanged.
     pub(super) fn open_terminal_path(&mut self, resolved: &crate::paths::Resolved) -> bool {
         if self.overlay.is_confirm_file() {
             self.overlay.close();
@@ -198,6 +206,11 @@ impl super::App {
             && argv.first().is_some_and(|program| program == "open")
             && argv.get(1) == Some(&resolved.abs)
         {
+            if let Some(base) = resolved.cwd_base.as_deref()
+                && self.verified_local_cwd().as_deref() != Some(base)
+            {
+                return false;
+            }
             if let Some(target) = absolute_target(&resolved.abs) {
                 self.present_file_confirmation(target);
             }

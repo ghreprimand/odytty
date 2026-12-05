@@ -703,12 +703,9 @@ fn modifiers_forwarding_caches_state_and_gates_the_open_modifier_repaint() {
         kind: crate::paths::FsKind::File,
         line: None,
         col: None,
+        cwd_base: None,
     });
-    app.hovered_path_cells = Some(super::click_hint::HoverPathCells {
-        row: 0,
-        start: 0,
-        end: 4,
-    });
+    app.hovered_path_cells = Some(super::click_hint::HoverPathCells::single_row(0, 0, 4));
     // The open modifier on the host: Cmd on macOS, Ctrl elsewhere.
     let open = match super::platform_opener::OpenerOs::host() {
         super::platform_opener::OpenerOs::Macos => ModifiersState::SUPER,

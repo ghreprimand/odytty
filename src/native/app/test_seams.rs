@@ -1198,8 +1198,13 @@ impl App {
     /// underline covers the WHOLE name rather than a single split token.
     #[cfg(test)]
     pub(in crate::native) fn hovered_path_cells_for_test(&self) -> Option<(usize, usize, usize)> {
-        self.hovered_path_cells
-            .map(|cells| (cells.row, cells.start, cells.end))
+        self.hovered_path_cells.map(|cells| {
+            assert_eq!(
+                cells.row, cells.end_row,
+                "a soft-wrapped span: read it with armed_underline_span_for_test"
+            );
+            (cells.row, cells.start, cells.end)
+        })
     }
 
     /// Test seam (INTERACTIVE-URLS): the bare-URL string currently under the
@@ -1239,8 +1244,32 @@ impl App {
     pub(in crate::native) fn armed_underline_cells_for_test(
         &self,
     ) -> Option<(usize, usize, usize)> {
+        self.armed_path_underline_cells().map(|cells| {
+            assert_eq!(
+                cells.row, cells.end_row,
+                "a soft-wrapped span: read it with armed_underline_span_for_test"
+            );
+            (cells.row, cells.start, cells.end)
+        })
+    }
+
+    /// Test seam (soft-wrapped targets): how many rows hover resolution joins
+    /// on each side of the pointer row in a grid `columns` wide.
+    #[cfg(test)]
+    pub(in crate::native) fn max_hover_wrap_rows_for_test(columns: usize) -> usize {
+        super::hover::max_rows_each_side(columns)
+    }
+
+    /// Test seam (soft-wrapped targets): the armed-underline span as
+    /// `(row, start, end_row, end)`, the form a target that wraps onto several
+    /// rows takes. `None` exactly when [`Self::armed_underline_cells_for_test`]
+    /// is.
+    #[cfg(test)]
+    pub(in crate::native) fn armed_underline_span_for_test(
+        &self,
+    ) -> Option<(usize, usize, usize, usize)> {
         self.armed_path_underline_cells()
-            .map(|cells| (cells.row, cells.start, cells.end))
+            .map(|cells| (cells.row, cells.start, cells.end_row, cells.end))
     }
 
     /// Test seam: toggle the `scrollbar_drag` setting so the

@@ -443,6 +443,7 @@ mod dispatch_tests {
             kind: FsKind::File,
             line,
             col,
+            cwd_base: None,
         }
     }
 
@@ -452,6 +453,7 @@ mod dispatch_tests {
             kind: FsKind::Dir,
             line: None,
             col: None,
+            cwd_base: None,
         }
     }
 

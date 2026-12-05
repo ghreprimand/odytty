@@ -188,6 +188,7 @@ fn macos_context_path_and_replacement_keep_only_the_confirmed_target() {
         kind: FsKind::File,
         line: None,
         col: None,
+        cwd_base: None,
     };
     app.apply_overlay_outcome_for_test(OverlayOutcome::ContextMenuOpenPath(Box::new(path(
         "/tmp/first",
@@ -231,6 +232,7 @@ fn macos_preview_escapes_invisible_and_line_breaking_characters() {
         kind: FsKind::File,
         line: None,
         col: None,
+        cwd_base: None,
     };
     app.open_terminal_path_for_test(&path);
     let rows = app.render_overlay_rows_for_test(80, 24).join("\n");
@@ -351,6 +353,7 @@ fn macos_explicit_editor_selection_remains_direct() {
         kind: FsKind::File,
         line: Some(7),
         col: None,
+        cwd_base: None,
     };
     assert!(app.open_terminal_path_for_test(&target));
     assert!(!app.overlay_open_for_test());
@@ -383,6 +386,7 @@ fn macos_symlink_path_is_confirmed_as_the_captured_link() {
         kind: FsKind::File,
         line: None,
         col: None,
+        cwd_base: None,
     };
     app.open_terminal_path_for_test(&target);
     assert!(app.fake_opened_for_test().is_empty());
@@ -452,4 +456,93 @@ fn macos_explicit_open_with_selection_remains_direct() {
         app.fake_opened_for_test(),
         &[vec!["custom-app".to_owned(), "/tmp/file".to_owned()]]
     );
+}
+
+/// A pane whose OSC 7 cwd is `/work`, showing the relative path `./notes.txt`
+/// that resolves to `/work/notes.txt`, hovered with the open modifier armed on
+/// the recording macOS opener.
+fn relative_path_app() -> App {
+    use crate::native::app::interactive_paths::MapProbe;
+    let mut app = build_app(b"\x1b]7;file://localhost/work\x07see ./notes.txt");
+    app.enable_fake_macos_opener_for_test();
+    app.set_interactive_paths_for_test(true);
+    app.set_test_path_probe_for_test(MapProbe::new([(
+        "/work/notes.txt",
+        crate::paths::FsKind::File,
+    )]));
+    app.set_super_key_for_test(true);
+    app.pointer_move_for_test(f64::from(CELL_W) * 8.5, f64::from(CELL_H) * 0.5);
+    app
+}
+
+#[test]
+fn macos_relative_detected_path_keeps_its_cwd_provenance() {
+    let mut app = relative_path_app();
+    let hovered = app.hovered_path_for_test().cloned().expect("hovered path");
+    assert_eq!(hovered.abs, "/work/notes.txt");
+    assert_eq!(hovered.cwd_base.as_deref(), Some("/work"));
+
+    // A verified local cwd that still matches: confirm, then open.
+    app.set_local_cwd_trusted_for_test(true);
+    app.mouse_left_press_for_test();
+    assert!(app.fake_opened_for_test().is_empty());
+    let rows = app.render_overlay_rows_for_test(80, 24).join("\n");
+    assert!(rows.contains("/work/notes.txt"), "{rows}");
+    app.drive_overlay_key_for_test(winit::keyboard::Key::Character("o".into()), false, false);
+    assert_eq!(
+        app.fake_opened_for_test(),
+        &[vec!["open".to_owned(), "/work/notes.txt".to_owned()]]
+    );
+}
+
+#[test]
+fn macos_relative_detected_path_refuses_a_remote_or_unverified_cwd() {
+    // A remote session's OSC 7 cwd names a remote directory: neither the
+    // click nor the context-menu Open may open the local path it maps to.
+    let mut app = relative_path_app();
+    app.set_local_cwd_trusted_for_test(true);
+    app.mark_remote_session_for_test();
+    let hovered = app.hovered_path_for_test().cloned().expect("hovered path");
+    app.mouse_left_press_for_test();
+    assert!(!app.overlay_open_for_test(), "no confirmation is offered");
+    app.apply_overlay_outcome_for_test(
+        crate::native::overlay::OverlayOutcome::ContextMenuOpenPath(Box::new(hovered.clone())),
+    );
+    assert!(!app.overlay_open_for_test());
+    assert!(app.fake_opened_for_test().is_empty());
+
+    // A local session whose foreground is not a verified shell.
+    let mut app = relative_path_app();
+    app.set_local_cwd_trusted_for_test(false);
+    assert!(!app.open_terminal_path_for_test(&hovered));
+    assert!(!app.overlay_open_for_test());
+
+    // A verified cwd that moved since the path was detected.
+    let mut app = relative_path_app();
+    app.set_local_cwd_trusted_for_test(true);
+    let moved = crate::paths::Resolved {
+        cwd_base: Some("/elsewhere".to_owned()),
+        ..hovered
+    };
+    assert!(!app.open_terminal_path_for_test(&moved));
+    assert!(!app.overlay_open_for_test());
+    assert!(app.fake_opened_for_test().is_empty());
+}
+
+#[test]
+fn macos_relative_path_with_an_explicit_editor_stays_direct() {
+    let mut app = build_app(b"");
+    app.enable_fake_macos_opener_for_test();
+    app.set_interactive_paths_editor_for_test("custom-editor");
+    app.mark_remote_session_for_test();
+    let target = crate::paths::Resolved {
+        abs: "/work/notes.txt".to_owned(),
+        kind: crate::paths::FsKind::File,
+        line: Some(3),
+        col: None,
+        cwd_base: Some("/work".to_owned()),
+    };
+    assert!(app.open_terminal_path_for_test(&target));
+    assert_eq!(app.fake_opened_for_test().len(), 1);
+    assert_eq!(app.fake_opened_for_test()[0][0], "custom-editor");
 }

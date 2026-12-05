@@ -214,11 +214,12 @@ pub(super) enum OverlayFragment {
     /// UX-A armed underline on the open-modifier-hovered
     /// interactive-path or bare-URL span. `Inert` unless the open modifier (Ctrl,
     /// or Cmd on macOS) is held and an enabled path or URL is hovered, so plain
-    /// hover and feature-off are unchanged; the span coordinates change the key
-    /// so moving the armed hover repaints.
+    /// hover and feature-off are unchanged; the span coordinates (both ends of a
+    /// soft-wrapped span) change the key so moving the armed hover repaints.
     ArmedPath {
         row: usize,
         start: usize,
+        end_row: usize,
         end: usize,
     },
     /// Button Protocol B2 visible-button set. A folded hash of every visible

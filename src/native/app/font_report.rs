@@ -7,7 +7,9 @@
 //! attached to a detached session host instead sends the same report, with this
 //! window's focus, to a host that advertised the extension; the host picks one
 //! authoritative view. Nothing is sent to a host that did not advertise it, and
-//! no report is published when the renderer has no trustworthy face name.
+//! no report is published when the renderer has no trustworthy face name: a
+//! local pane then answers unsupported, and an attached view withdraws the
+//! report it gave before.
 
 use super::*;
 use crate::native::session::SessionSource;
@@ -60,17 +62,24 @@ impl App {
                         self.font_report_sent.insert(*token, wanted.clone());
                         continue;
                     }
-                    let Some((family, millipx)) = wanted.report.as_ref() else {
-                        // No report to give; the host keeps the last valid one
-                        // only until this view detaches, so a view that loses
-                        // its face is simply not re-reporting.
-                        self.font_report_sent.insert(*token, wanted.clone());
-                        continue;
+                    // A view that loses its face withdraws its last report,
+                    // so the host stops answering from it and falls back to
+                    // another reporting view or to unsupported.
+                    let sent = match wanted.report.as_ref() {
+                        Some((family, millipx)) => {
+                            client.send_font_report(focused, family, *millipx as f32 / 1000.0)
+                        }
+                        // Nothing was reported before: nothing to withdraw.
+                        None if self
+                            .font_report_sent
+                            .get(token)
+                            .is_none_or(|sent| sent.report.is_none()) =>
+                        {
+                            Ok(())
+                        }
+                        None => client.send_font_withdraw(),
                     };
-                    if client
-                        .send_font_report(focused, family, *millipx as f32 / 1000.0)
-                        .is_ok()
-                    {
+                    if sent.is_ok() {
                         self.font_report_sent.insert(*token, wanted.clone());
                     }
                 }

@@ -20,6 +20,17 @@ function Get-NugetTrustFailure([string]$Output) {
  if ($Output -match 'not match' -and $Output -match 'fingerprint') { return 'signer_mismatch' }
  return 'unclassified'
 }
+function Get-RuntimeCmsBytes([byte[]]$Bytes) {
+ $reader=[System.Formats.Asn1.AsnReader]::new(
+  [ReadOnlyMemory[byte]]::new($Bytes),[System.Formats.Asn1.AsnEncodingRules]::DER)
+ $outer=$reader.ReadEncodedValue()
+ $padding=$Bytes.Length-$outer.Length
+ Require ($padding -lt 8) 'runtime_timestamp_pe_padding'
+ for ($i=$outer.Length; $i -lt $Bytes.Length; $i++) {
+  Require ($Bytes[$i] -eq 0) 'runtime_timestamp_pe_padding'
+ }
+ return ,$outer.ToArray()
+}
 function Get-RuntimeTimestampUtc([byte[]]$Bytes,[int]$Pe,$Signature) {
  # The pinned PE32+ files carry one embedded WIN_CERTIFICATE at the end.
  Require ($Signature.SignatureType -eq 'Authenticode') 'runtime_timestamp_not_embedded'
@@ -38,7 +49,7 @@ function Get-RuntimeTimestampUtc([byte[]]$Bytes,[int]$Pe,$Signature) {
 
  Add-Type -AssemblyName System.Security.Cryptography.Pkcs
  $cms=[Security.Cryptography.Pkcs.SignedCms]::new()
- $cms.Decode([byte[]]$Bytes[($offset+8)..($offset+$size-1)])
+ $cms.Decode((Get-RuntimeCmsBytes ([byte[]]$Bytes[($offset+8)..($offset+$size-1)])))
  Require ($cms.SignerInfos.Count -eq 1) 'runtime_timestamp_signer_count'
  $signer=$cms.SignerInfos[0]
  Require ($null -ne $signer.Certificate -and
