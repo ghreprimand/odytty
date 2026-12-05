@@ -36,6 +36,20 @@ try {
   Require ($failure -cmatch '\Aruntime_online_chain;member=x64/OpenConsole\.exe;role=timestamp;status=[A-Za-z0-9, |]+;leaf_status=[A-Za-z0-9, |]*\z') 'test_online_chain_diagnostic'
  } finally { $leaf.Dispose() }
 } finally { $key.Dispose() }
+Require (Test-RuntimeTimestampExpiry 'timestamp' 'NotTimeValid' 'NotTimeValid' $true $true) 'test_timestamp_expired_leaf'
+foreach ($case in @(
+ @('signer','NotTimeValid','NotTimeValid',$true,$true),
+ @('timestamp','NotTimeValid|Revoked','NotTimeValid',$true,$true),
+ @('timestamp','NotTimeValid|OfflineRevocation','NotTimeValid',$true,$true),
+ @('timestamp','NotTimeValid|RevocationStatusUnknown','NotTimeValid',$true,$true),
+ @('timestamp','NotTimeValid|UntrustedRoot','NotTimeValid',$true,$true),
+ @('timestamp','NotTimeValid|NotValidForUsage','NotTimeValid',$true,$true),
+ @('timestamp','NotTimeValid','',$false,$true),
+ @('timestamp','NotTimeValid','NotTimeValid',$false,$true),
+ @('timestamp','NotTimeValid','NotTimeValid',$true,$false)
+)) {
+ Require (-not (Test-RuntimeTimestampExpiry @case)) 'test_timestamp_rejects_other_chain_errors'
+}
 $exe=(Get-Process -Id $PID).Path
 $result=Owned-Run $exe @('-NoLogo','-NoProfile','-NonInteractive','-Command','[Console]::Out.Write("owned"); [Console]::Error.Write("error"); exit 7') $PSScriptRoot 15 1024
 Require ($result.Code -eq 7 -and $result.Out -ceq 'owned' -and $result.Err -ceq 'error') 'test_owned_streams'

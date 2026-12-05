@@ -20,9 +20,57 @@ function Get-NugetTrustFailure([string]$Output) {
  if ($Output -match 'not match' -and $Output -match 'fingerprint') { return 'signer_mismatch' }
  return 'unclassified'
 }
+function Get-RuntimeTimestampUtc([byte[]]$Bytes,[int]$Pe,$Signature) {
+ # The pinned PE32+ files carry one embedded WIN_CERTIFICATE at the end.
+ Require ($Signature.SignatureType -eq 'Authenticode') 'runtime_timestamp_not_embedded'
+ $optional=$Pe+24
+ $optionalSize=[BitConverter]::ToUInt16($Bytes,$Pe+20)
+ Require ($optionalSize -ge 152 -and $optionalSize -le $Bytes.Length-$optional -and
+  [BitConverter]::ToUInt16($Bytes,$optional) -eq 0x20b -and
+  [BitConverter]::ToUInt32($Bytes,$optional+108) -ge 5) 'runtime_timestamp_pe_directory'
+ $offset=[long][BitConverter]::ToUInt32($Bytes,$optional+144)
+ $size=[long][BitConverter]::ToUInt32($Bytes,$optional+148)
+ Require ($size -gt 8 -and $size -le 65536 -and $offset % 8 -eq 0 -and
+  $offset -ge $optional+$optionalSize -and $offset -eq $Bytes.Length-$size) 'runtime_timestamp_pe_bounds'
+ Require ([BitConverter]::ToUInt32($Bytes,$offset) -eq $size -and
+  [BitConverter]::ToUInt16($Bytes,$offset+4) -eq 0x200 -and
+  [BitConverter]::ToUInt16($Bytes,$offset+6) -eq 2) 'runtime_timestamp_pe_certificate'
+
+ Add-Type -AssemblyName System.Security.Cryptography.Pkcs
+ $cms=[Security.Cryptography.Pkcs.SignedCms]::new()
+ $cms.Decode([byte[]]$Bytes[($offset+8)..($offset+$size-1)])
+ Require ($cms.SignerInfos.Count -eq 1) 'runtime_timestamp_signer_count'
+ $signer=$cms.SignerInfos[0]
+ Require ($null -ne $signer.Certificate -and
+  [Convert]::ToHexString($signer.Certificate.RawData) -ceq [Convert]::ToHexString($Signature.SignerCertificate.RawData)) 'runtime_timestamp_signer_identity'
+ $cms.CheckSignature($true)
+ $attributes=$signer.UnsignedAttributes
+ Require ($attributes.Count -eq 1 -and $attributes[0].Oid.Value -eq '1.3.6.1.4.1.311.3.3.1' -and
+  $attributes[0].Values.Count -eq 1) 'runtime_timestamp_attribute'
+ $encoded=$attributes[0].Values[0].RawData
+ $token=$null; $consumed=0
+ Require ([Security.Cryptography.Pkcs.Rfc3161TimestampToken]::TryDecode([ReadOnlyMemory[byte]]::new($encoded),[ref]$token,[ref]$consumed) -and
+  $consumed -eq $encoded.Length) 'runtime_timestamp_decode'
+ $timestampSigner=$null
+ Require ($token.VerifySignatureForSignerInfo($signer,[ref]$timestampSigner) -and $null -ne $timestampSigner -and
+  [Convert]::ToHexString($timestampSigner.RawData) -ceq [Convert]::ToHexString($Signature.TimeStamperCertificate.RawData)) 'runtime_timestamp_binding'
+ $time=$token.TokenInfo.Timestamp.UtcDateTime
+ foreach ($certificate in @($Signature.SignerCertificate,$Signature.TimeStamperCertificate)) {
+  Require ($time -ge $certificate.NotBefore.ToUniversalTime() -and
+   $time -le $certificate.NotAfter.ToUniversalTime()) 'runtime_timestamp_validity'
+ }
+ Require ($time -le [DateTime]::UtcNow) 'runtime_timestamp_future'
+ return $time
+}
+function Test-RuntimeTimestampExpiry(
+ [string]$Role,[string]$Status,[string]$LeafStatus,[bool]$IssuersValid,[bool]$LeafExpired
+) {
+ return ($Role -ceq 'timestamp' -and $Status -ceq 'NotTimeValid' -and
+  $LeafStatus -ceq 'NotTimeValid' -and $IssuersValid -and $LeafExpired)
+}
 function Require-RuntimeOnlineChain(
  [Security.Cryptography.X509Certificates.X509Certificate2]$Certificate,
- [string]$Member,[string]$Role,[string]$ApplicationPolicy
+ [string]$Member,[string]$Role,[string]$ApplicationPolicy,[scriptblock]$ReadTimestamp
 ) {
  $chain=[Security.Cryptography.X509Certificates.X509Chain]::new()
  try {
@@ -35,7 +83,17 @@ function Require-RuntimeOnlineChain(
    $leafStatus=if ($chain.ChainElements.Count -gt 0) {
     ($chain.ChainElements[0].ChainElementStatus | ForEach-Object { $_.Status }) -join '|'
    } else { '' }
-   throw ('runtime_online_chain;member={0};role={1};status={2};leaf_status={3}' -f $Member,$Role,$status,$leafStatus)
+   # Keep the current online revocation and trust result. Only an expired
+   # timestamp leaf may proceed to a second, historical chain validation.
+   $issuersValid=$chain.ChainElements.Count -gt 1
+   for ($i=1; $i -lt $chain.ChainElements.Count; $i++) {
+    if ($chain.ChainElements[$i].ChainElementStatus.Count -ne 0) { $issuersValid=$false }
+   }
+   $expired=$Certificate.NotAfter.ToUniversalTime() -lt [DateTime]::UtcNow
+   Require ($null -ne $ReadTimestamp -and (Test-RuntimeTimestampExpiry $Role $status $leafStatus $issuersValid $expired)) (
+    'runtime_online_chain;member={0};role={1};status={2};leaf_status={3}' -f $Member,$Role,$status,$leafStatus)
+   $chain.ChainPolicy.VerificationTime=(& $ReadTimestamp)
+   Require ($chain.Build($Certificate)) ('runtime_timestamp_historical_chain;member='+$Member)
   }
  } finally { $chain.Dispose() }
 }
@@ -109,7 +167,9 @@ function Prepare-Runtime([string]$Destination,[string]$Work,[string]$Dotnet) {
     Require ($signature.Status -eq 'Valid' -and $null -ne $signature.SignerCertificate -and $null -ne $signature.TimeStamperCertificate) 'runtime_authenticode'
     Require ($signature.SignerCertificate.Subject -match '(?:^|,\s*)O=Microsoft Corporation(?:,|$)') 'runtime_pe_publisher'
     Require-RuntimeOnlineChain $signature.SignerCertificate $relative 'signer' '1.3.6.1.5.5.7.3.3'
-    Require-RuntimeOnlineChain $signature.TimeStamperCertificate $relative 'timestamp' '1.3.6.1.5.5.7.3.8'
+    Require-RuntimeOnlineChain $signature.TimeStamperCertificate $relative 'timestamp' '1.3.6.1.5.5.7.3.8' {
+     Get-RuntimeTimestampUtc $bytes $pe $signature
+    }
     $certHash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($signature.SignerCertificate.RawData)).ToLowerInvariant()
     $timestampHash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($signature.TimeStamperCertificate.RawData)).ToLowerInvariant()
     $version=[Diagnostics.FileVersionInfo]::GetVersionInfo($path)

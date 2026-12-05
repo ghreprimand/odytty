@@ -917,8 +917,12 @@ Preparation downloads the fixed Microsoft package and checks its NuGet author
 signature and native Authenticode publisher, timestamps and certificate chains
 online. It requires a fresh destination and fails on verification errors. A
 failed native certificate chain reports the member, the certificate role and
-the chain status flags. Reuse the verified directory for staging and remove
-old staged runtime folders only after closing processes that use them.
+the chain status flags. If the only current chain error is an expired
+timestamp leaf, preparation verifies the embedded time stamp against the
+binary signature and checks the timestamp chain at that authenticated time.
+Current online revocation and trust checks still apply. Reuse the verified
+directory for staging and remove old staged runtime folders only after closing
+processes that use them.
 `cargo build` itself does not download native executables. `cargo install`
 users must stage beside the installed executable as well. The shipped Windows
 zip already contains these files. End users do not need PowerShell 7, .NET or
