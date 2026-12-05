@@ -122,9 +122,14 @@ its cross-platform or evidence gate is not met.
   transparency, the bundled Windows ConPTY runtime, the macOS child locale,
   measured efficiency work, image extent consistency, tab-drag corrections
   and deferred cleanup.
-- **v0.17.6 - Compatibility and maintenance (in progress).** Optional update
-  checks off by default, diagnostics, DECXCPR, Kitty image-number operations,
-  security fixes and Actions maintenance.
+- **Shipped v0.17.6 - Compatibility and maintenance.** Optional update
+  notifications that are off by default and make no network request before
+  consent, a running-font query, DECXCPR replies, Kitty image-number display
+  and delete, refusal of partial Kitty file and shared-memory reads, whole
+  soft-wrapped URL and path opening, macOS confirmation for terminal file
+  opens, session host and Windows console runtime diagnostics, width-profile
+  regression coverage, the zbus 6 portal migration, security regression
+  coverage and Actions maintenance.
 - **v0.18.0 - Windows parity.** Supported default-terminal registration and a
   secure ConPTY detached/resumable-session path, with Linux and macOS regression
   coverage kept intact.
@@ -978,8 +983,8 @@ ship:
    reliability patch, the v0.15.6 cursor-glide regression fix, the v0.15.7
    Wayland stall-prevention and merge-autosave patch, and the v0.15.8 macOS
    idle-CPU patch. Version 0.16.0 publishes pane and window workflows;
-   v0.17.0 and v0.17.5 are published. v0.17.6 is in progress. v0.18.0 remains
-   the next planned feature checkpoint.
+   v0.17.0, v0.17.5 and v0.17.6 are published; v0.18.0 is the next planned
+   feature checkpoint.
    Do not hold a completed checkpoint for later roadmap work, and
    do not pull a later feature forward without its platform, security,
    documentation, and evidence gates.

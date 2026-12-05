@@ -1,6 +1,6 @@
 # OdyTTY
 
-Published release: **v0.17.5**.
+Published release: **v0.17.6**.
 
 **A from-scratch, GPU-rendered Rust terminal with an Odyssey visual identity.**
 
@@ -179,21 +179,18 @@ sessions.
 
 ## Status
 
-OdyTTY is a broad pre-1.0 terminal. The published v0.17.5 release keeps
-script clusters and emoji sequences in their cells beyond the previously tuned
-script groups, shapes complex scripts and joining scripts beyond Arabic with
-the font, including runs drawn from fallback faces, and offers opt-in
-right-to-left display order on the primary and alternate screens with
-paragraph direction controls. Block cursors cover complete wide owners,
-Windows window transparency works through DirectComposition, Windows packages
-bundle a verified ConPTY runtime that carries Sixel output, and macOS child
-shells receive a UTF-8 locale when none is set, alongside stock-font script
-fallback on Windows and macOS, an alternate zero, SVG color glyphs, Legacy
-Computing diagonals, and live tab drag, while selection and copy stay
-logical; see the
-[release notes](docs/releases/README.md). In development for v0.17.6: optional update checks off by default, diagnostics,
-DECXCPR, Kitty image-number operations, security fixes and Actions maintenance.
-See [TODO.md](TODO.md) and the [full roadmap](docs/full-build-roadmap.md).
+OdyTTY is a broad pre-1.0 terminal. The published v0.17.6 release adds
+optional update notifications that stay off until enabled, reports the running
+font to programs that ask for it, answers DECXCPR cursor reports, accepts Kitty
+image numbers on display and delete, and opens soft-wrapped URLs and paths as
+one target. It also confirms macOS file opens from terminal output, refuses
+partial Kitty file and shared-memory reads, and improves session host and
+Windows console runtime diagnostics. It builds on v0.17.5, which keeps script
+clusters and emoji sequences in their cells beyond the previously tuned script
+groups, shapes complex and joining scripts with the font, and offers opt-in
+right-to-left display order, while selection and copy stay logical; see the
+[release notes](docs/releases/README.md). In development for the next release: see
+[TODO.md](TODO.md) and the [full roadmap](docs/full-build-roadmap.md).
 
 - **Linux:** the primary target; Wayland first, X11 supported.
 - **macOS:** Apple Silicon releases; Intel Macs use the source build.

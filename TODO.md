@@ -1,6 +1,6 @@
 # OdyTTY TODO
 
-Published release: **v0.17.5**.
+Published release: **v0.17.6**.
 
 Living delivery record and forward backlog for OdyTTY. Each release section
 below records what shipped in that cycle; historical stage sections preserve
@@ -22,12 +22,46 @@ Internal regression work uses the [frozen sampling protocol](docs/internal-bench
 Native first-frame startup and GPU presentation costs still require controlled
 measurement apparatus.
 
-## v0.17.6: Compatibility And Maintenance (in progress)
+## v0.17.6: Compatibility And Maintenance (published)
 
-The next checkpoint covers optional update checks off by default, diagnostics,
-DECXCPR, Kitty image-number operations, security fixes and Actions maintenance.
+Code items have passing blocking Linux, macOS, and Windows CI. Hands-on
+results for this release are recorded in the release notes; no item below
+claims device acceptance. The release notes are in
+[`docs/releases/0.17.6.md`](docs/releases/0.17.6.md).
 
-- [ ] Complete three-platform acceptance and release checks.
+- [x] Optional update notifications, off by default: a first-launch choice,
+      Settings controls, a manual check, and an availability notice. Checks
+      request public release metadata from `api.github.com` only after
+      consent; nothing is downloaded or installed.
+- [x] XTGETTCAP `odytty-font-family` and `odytty-font-size-px` report the
+      running font to programs in a pane, including through a detached
+      session host; a window that loses its face withdraws its report.
+- [x] DECXCPR (`CSI ? 6 n`) answers `CSI ? row ; column R` with the same
+      rules as the plain cursor position report.
+- [x] Kitty graphics display and the `d=n` and `d=N` deletes accept an image
+      number and act on the newest image with that number.
+- [x] Kitty file, temp-file and shared-memory transmissions refuse partial
+      ranges with `EINVAL:unsupported-range` instead of showing the whole
+      object.
+- [x] Soft-wrapped bare URLs and paths open as one target from any of their
+      rows, with the armed underline across every visible row; hard line
+      breaks still end a target.
+- [x] On macOS, a terminal-originated file sent to the system opener first
+      shows a confirmation with the full escaped path, Cancel focused; a
+      relative path opens only while the directory last reported by an idle
+      local shell still matches.
+- [x] Detached session hosts record panics and report early exits; Detach &
+      switch failures name their cause.
+- [x] Tai Tham and Malayalam width-profile differences retain three cells,
+      with regression coverage.
+- [x] The Wayland shortcut portal moves to zbus 6, removing the unmaintained
+      zbus_names and zvariant crates.
+- [x] Windows ConPTY preparation reports certificate-chain failures and
+      verifies an expired timestamp certificate at the signing time.
+- [x] Security regression coverage for paste confirmation, history
+      clearing, shell working-directory encoding and the interactive input
+      decoder; update-check state fixes and test isolation.
+- [x] Pinned GitHub Actions move to their Node 24 releases.
 
 ## v0.17.5: General Script Coverage And Bidirectional Text (published)
 

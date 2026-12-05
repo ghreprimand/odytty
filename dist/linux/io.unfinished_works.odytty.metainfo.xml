@@ -44,6 +44,12 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.17.6" date="2026-12-05">
+      <description>
+        <p>This release adds optional update notifications that are off by default and make no network request until enabled, a query that reports the running font to programs in a pane, DECXCPR cursor position replies, and Kitty image numbers on display and delete. Soft-wrapped URLs and paths now open as one target.</p>
+        <p>It also refuses partial Kitty file and shared-memory reads, confirms macOS file opens from terminal output, records detached session host panics and early exits, improves Windows console runtime certificate diagnostics, and moves the Wayland shortcut portal to zbus 6.</p>
+      </description>
+    </release>
     <release version="0.17.5" date="2026-10-29">
       <description>
         <p>This release extends grapheme cluster ownership and font-backed shaping beyond the previously tuned script groups, adds contextual joining for Syriac, N'Ko, Mandaic, Adlam, Hanifi Rohingya and horizontal Mongolian, and adds right-to-left paragraph direction and opt-in bidirectional display on the alternate screen, while cells, selection and copied text stay logical. Bidirectional display remains off by default.</p>
