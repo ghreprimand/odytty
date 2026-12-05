@@ -443,7 +443,10 @@ impl App {
         // The single hovered token is always among the candidates, so a spaceless
         // filename resolves byte-identically to the previous single-span path.
         // A candidate that reaches past the bounded join may be a fragment of a
-        // longer name, so it is skipped before any probe.
+        // longer name. A shorter candidate that exists could then be a
+        // different file from the one on screen, so when any candidate reaches
+        // the cut the hover resolves nothing, before any probe, as for URLs.
+        let mut spans = Vec::new();
         for span in crate::paths::detect_path_candidates_at(&line.text.text, target, options) {
             let Some((start, end)) = line.text.cell_span(span.start, span.end) else {
                 continue;
@@ -453,8 +456,11 @@ impl App {
                 column: end.column.saturating_sub(1),
             };
             if line.rows.reaches_cut(start, last) {
-                continue;
+                return None;
             }
+            spans.push((span, start, end));
+        }
+        for (span, start, end) in spans {
             let Some(resolved) = self.classify_hovered_path(&span, cwd, self.home_dir.as_deref())
             else {
                 continue;

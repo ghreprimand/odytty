@@ -881,12 +881,15 @@ not opened, and `javascript:` and friends never open), and the URL is passed as
 a direct argv vector to the platform opener with **no shell interpolation**.
 Detection is local-only and scans only the line under the pointer in the
 focused pane. A URL that soft-wraps onto further rows is read across the whole
-wrapped line, so it opens in full from any of its rows and the armed underline
-covers every row; a hard line break ends the URL. At most 32 rows (fewer on very
-wide panes) are joined on each side of the pointer, and a URL that reaches
-past that bound or past the bottom of the viewport stays inert rather than
-opening a fragment. Wrapped paths under `interactive_paths` are read the same
-way. An explicit OSC 8 hyperlink under the pointer always wins, so a cell is never
+wrapped line, including rows scrolled above the viewport and, while scrolled
+back, rows below it, so it opens in full from any of its rows and the armed
+underline covers every visible row of it; a hard line break ends the URL. At
+most 32 rows (fewer on very wide panes) are joined on each side of the pointer
+row, and a URL that reaches past that bound or past the live bottom row stays
+inert rather than opening a fragment. Wrapped paths under `interactive_paths`
+are read the same way; when any candidate for a path, including a spaced one,
+reaches past the bound, nothing under the pointer resolves, even if a shorter
+name exists. An explicit OSC 8 hyperlink under the pointer always wins, so a cell is never
 double-decorated. The URL, OSC 8 link, and path under the pointer are
 re-resolved after output changes the screen and again when a modifier+click
 acts, so text that changes under a stationary pointer never opens the target

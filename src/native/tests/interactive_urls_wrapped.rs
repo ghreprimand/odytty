@@ -279,3 +279,72 @@ fn macos_file_confirmation_captures_the_whole_wrapped_url() {
         &[vec!["open".to_owned(), path.to_owned()]]
     );
 }
+
+#[test]
+fn spaced_path_reaching_past_the_join_bound_opens_nothing() {
+    // "/d/a " then one token running past the rows joined below the pointer
+    // row (the pointer row plus `bound` more). Stat-guided span
+    // expansion tries the spaced candidate "/d/a bbb..." first; it reaches
+    // the cut, so the real name may continue beyond the bound. The shorter
+    // "/d/a" exists on disk, but resolving it would open a different file
+    // than the one on screen, so the hover resolves nothing, arms no
+    // underline, and the click opens nothing.
+    let bound = App::max_hover_wrap_rows_for_test(COLS);
+    let dims = Dimensions::new(COLS, bound + 4);
+    let (mut app, terminal) =
+        headless_app_with(NativeOptions::default(), dims, Settings::default());
+    terminal
+        .lock()
+        .expect("terminal")
+        .advance(format!("/d/a {} end", "b".repeat(COLS * (bound + 1))).as_bytes());
+    app.set_test_cell_for_test(cell(CELL_W, CELL_H));
+    app.set_interactive_paths_for_test(true);
+    app.set_test_path_probe_for_test(MapProbe::new([("/d/a", FsKind::File)]));
+    app.enable_fake_macos_opener_for_test();
+    app.set_opener_os_for_test(crate::native::app::platform_opener::OpenerOs::Linux);
+    hover(&mut app, 0, 1);
+    assert_eq!(
+        app.hovered_path_for_test().map(|p| p.abs.as_str()),
+        None,
+        "a prefix of a candidate that reaches the cut does not resolve"
+    );
+    app.set_ctrl_modifier_for_test(true);
+    assert_eq!(
+        app.armed_underline_span_for_test(),
+        None,
+        "no underline is armed"
+    );
+    app.mouse_left_press_for_test();
+    assert_eq!(
+        app.fake_opened_for_test(),
+        &[] as &[Vec<String>],
+        "the click opens nothing"
+    );
+}
+
+#[test]
+fn spaced_path_within_the_join_bound_still_resolves_its_prefix() {
+    // The same shape ending inside the joined rows: no candidate reaches the
+    // cut, so the existing "/d/a" resolves and opens as before.
+    let bound = App::max_hover_wrap_rows_for_test(COLS);
+    let dims = Dimensions::new(COLS, bound + 4);
+    let (mut app, terminal) =
+        headless_app_with(NativeOptions::default(), dims, Settings::default());
+    terminal
+        .lock()
+        .expect("terminal")
+        .advance(format!("/d/a {} end", "b".repeat(COLS * (bound - 1))).as_bytes());
+    app.set_test_cell_for_test(cell(CELL_W, CELL_H));
+    app.set_interactive_paths_for_test(true);
+    app.set_test_path_probe_for_test(MapProbe::new([("/d/a", FsKind::File)]));
+    app.enable_fake_macos_opener_for_test();
+    app.set_opener_os_for_test(crate::native::app::platform_opener::OpenerOs::Linux);
+    hover(&mut app, 0, 1);
+    assert_eq!(
+        app.hovered_path_for_test().map(|p| p.abs.as_str()),
+        Some("/d/a")
+    );
+    app.set_ctrl_modifier_for_test(true);
+    app.mouse_left_press_for_test();
+    assert_eq!(app.fake_opened_for_test().len(), 1, "the prefix opens");
+}
