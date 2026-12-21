@@ -550,6 +550,45 @@ fn cnl_cancels_pending_wrap_before_the_next_print() {
 }
 
 #[test]
+fn erase_line_from_cursor_clears_pending_wrap() {
+    let mut terminal = Terminal::new(4, 2);
+    terminal.advance(b"abcd");
+    assert_eq!(terminal.screen().cursor(), Position { row: 0, column: 3 });
+
+    // EL 0 erases the last cell and cancels the pending wrap, so the next
+    // printable replaces that cell on this row rather than wrapping.
+    terminal.advance(b"\x1b[K");
+    terminal.advance(b"Z");
+
+    assert_eq!(terminal.screen().cursor(), Position { row: 0, column: 3 });
+    assert_eq!(terminal.screen().plain_text(), "abcZ\n");
+}
+
+#[test]
+fn erase_line_to_cursor_clears_pending_wrap() {
+    let mut terminal = Terminal::new(4, 2);
+    terminal.advance(b"abcd");
+    assert_eq!(terminal.screen().cursor(), Position { row: 0, column: 3 });
+
+    terminal.advance(b"\x1b[1KZ");
+
+    assert_eq!(terminal.screen().cursor(), Position { row: 0, column: 3 });
+    assert_eq!(terminal.screen().plain_text(), "   Z\n");
+}
+
+#[test]
+fn erase_line_full_clears_pending_wrap() {
+    let mut terminal = Terminal::new(4, 2);
+    terminal.advance(b"abcd");
+    assert_eq!(terminal.screen().cursor(), Position { row: 0, column: 3 });
+
+    terminal.advance(b"\x1b[2KZ");
+
+    assert_eq!(terminal.screen().cursor(), Position { row: 0, column: 3 });
+    assert_eq!(terminal.screen().plain_text(), "   Z\n");
+}
+
+#[test]
 fn pacman_parallel_progress_rows_redraw_in_place() {
     let mut terminal = Terminal::new(24, 5);
     terminal.advance(b"pkg-a      0%\r\npkg-b      0%\r\nTotal (0/2)  0%");

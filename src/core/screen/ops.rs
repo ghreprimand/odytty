@@ -678,6 +678,8 @@ impl Screen {
             }
             _ => {}
         }
+        // EL resets the Last Column Flag: the next printable starts at this column.
+        self.pending_wrap = false;
         self.mark_dirty();
     }
 
