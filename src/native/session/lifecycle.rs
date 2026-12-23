@@ -158,7 +158,7 @@ impl Session {
                 let _ = std::thread::Builder::new()
                     .name("odytty-session-close".to_owned())
                     .spawn(move || {
-                        let _ = crate::native::lock_recover(&client).detach();
+                        let _ = crate::native::attach::detach_after_input(&client);
                         if let Some(thread) = pump_thread {
                             let _ = thread.join();
                         }
@@ -203,7 +203,7 @@ impl Session {
                 let _ = std::thread::Builder::new()
                     .name("odytty-session-close".to_owned())
                     .spawn(move || {
-                        let _ = crate::native::lock_recover(&client).detach();
+                        let _ = crate::native::attach::detach_after_input(&client);
                         if let Some(thread) = pump_thread {
                             let _ = thread.join();
                         }
@@ -245,7 +245,7 @@ impl Session {
             // control socket cannot stall teardown.
             #[cfg(unix)]
             SessionSource::Attached { client } => Box::new(move || {
-                let _ = crate::native::lock_recover(&client).detach();
+                let _ = crate::native::attach::detach_after_input(&client);
                 if let Some(thread) = pump_thread {
                     let _ = thread.join();
                 }

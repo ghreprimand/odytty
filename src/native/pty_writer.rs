@@ -32,6 +32,9 @@ const MONITOR_POLL: Duration = Duration::from_secs(1);
 struct OutboundQueue {
     chunks: VecDeque<Vec<u8>>,
     queued_bytes: usize,
+    /// The writer thread took a chunk off the queue and has not finished
+    /// writing it.
+    in_flight: bool,
     /// Set once the writer handle is dropped or an fd write fails; the writer
     /// thread drains what it can and exits, and further enqueues are discarded.
     closed: bool,
@@ -98,6 +101,9 @@ struct OutboundShared {
     byte_cap: usize,
     queue: Mutex<OutboundQueue>,
     ready: Condvar,
+    /// Signalled each time the writer thread finishes a chunk, for
+    /// [`InputDrain::wait`].
+    written: Condvar,
     /// ms-offset from `epoch` when the current fd write began; 0 = idle. Read by
     /// the monitor to detect a stalled write without touching the writer thread.
     write_started_ms: AtomicU64,
@@ -122,11 +128,13 @@ impl OutboundShared {
             queue: Mutex::new(OutboundQueue {
                 chunks: VecDeque::new(),
                 queued_bytes: 0,
+                in_flight: false,
                 closed: false,
                 dropped_bytes: 0,
                 refused_bytes: 0,
             }),
             ready: Condvar::new(),
+            written: Condvar::new(),
             write_started_ms: AtomicU64::new(0),
             stall_logged: AtomicBool::new(false),
             unreported_loss: AtomicU64::new(0),
@@ -189,6 +197,21 @@ impl OutboundShared {
     fn close(&self) {
         self.lock_queue().closed = true;
         self.ready.notify_all();
+    }
+
+    /// The writer thread finished its chunk. A `failed` write ends the thread,
+    /// so the queue closes and what it still holds can never be written.
+    fn finish_chunk(&self, failed: bool) {
+        {
+            let mut queue = self.lock_queue();
+            queue.in_flight = false;
+            if failed {
+                queue.closed = true;
+                queue.chunks.clear();
+                queue.queued_bytes = 0;
+            }
+        }
+        self.written.notify_all();
     }
 
     fn queued_bytes(&self) -> usize {
@@ -318,6 +341,7 @@ fn run_writer(shared: Arc<OutboundShared>, mut fd: Box<dyn Write + Send>) {
             loop {
                 if let Some(chunk) = queue.chunks.pop_front() {
                     queue.queued_bytes = queue.queued_bytes.saturating_sub(chunk.len());
+                    queue.in_flight = true;
                     break Some(chunk);
                 }
                 if queue.closed {
@@ -345,12 +369,13 @@ fn run_writer(shared: Arc<OutboundShared>, mut fd: Box<dyn Write + Send>) {
             // session's zero-progress timeout or preflight size refusal):
             // count and surface the loss, then keep draining.
             shared.note_refused_chunk(chunk.len());
+            shared.finish_chunk(false);
             continue;
         }
+        // On an error the fd is gone (child reaped / link torn down). Mark
+        // closed so further enqueues are discarded, then stop and release it.
+        shared.finish_chunk(result.is_err());
         if result.is_err() {
-            // The fd is gone (child reaped / link torn down). Mark closed so
-            // further enqueues are discarded, then stop and release the fd.
-            shared.lock_queue().closed = true;
             return;
         }
     }
@@ -368,6 +393,38 @@ pub(super) fn writer_shim(
     fd: Box<dyn Write + Send>,
     session: SessionToken,
 ) -> io::Result<Box<dyn Write + Send>> {
+    writer_shim_with_drain(fd, session).map(|(writer, _)| writer)
+}
+
+/// A handle that waits for one session's queued input to be written. It holds
+/// no strong reference, so it never keeps a finished writer alive.
+#[derive(Debug)]
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(super) struct InputDrain(Weak<OutboundShared>);
+
+#[cfg_attr(not(unix), allow(dead_code))]
+impl InputDrain {
+    /// Wait until every accepted chunk was written or refused, or the writer
+    /// failed, for at most `limit`. Returns whether the queue emptied in time.
+    pub(super) fn wait(&self, limit: Duration) -> bool {
+        let Some(shared) = self.0.upgrade() else {
+            return true;
+        };
+        let (queue, _) = shared
+            .written
+            .wait_timeout_while(shared.lock_queue(), limit, |queue| {
+                queue.in_flight || !queue.chunks.is_empty()
+            })
+            .unwrap_or_else(PoisonError::into_inner);
+        !queue.in_flight && queue.chunks.is_empty()
+    }
+}
+
+/// [`writer_shim`] plus the [`InputDrain`] for its queue.
+pub(super) fn writer_shim_with_drain(
+    fd: Box<dyn Write + Send>,
+    session: SessionToken,
+) -> io::Result<(Box<dyn Write + Send>, InputDrain)> {
     let shared = Arc::new(OutboundShared::new(session));
     register(&shared);
     let thread_shared = shared.clone();
@@ -379,7 +436,8 @@ pub(super) fn writer_shim(
     crate::spawn_util::spawn_named(format!("odytty-pty-writer-{}", session.0), move || {
         run_writer(thread_shared, fd)
     })?;
-    Ok(Box::new(OutboundShim { shared }))
+    let drain = InputDrain(Arc::downgrade(&shared));
+    Ok((Box::new(OutboundShim { shared }), drain))
 }
 
 /// Registry of live per-session outbound handles, polled by the single monitor
@@ -943,5 +1001,29 @@ mod tests {
         );
         mine.close();
         theirs.close();
+    }
+
+    /// A drain wait is bounded while the sink is stuck, counts the chunk being
+    /// written although the queue is empty, and ends when the sink fails with
+    /// chunks still queued.
+    #[test]
+    fn a_drain_wait_is_bounded_and_ends_when_the_writer_fails() {
+        let gate = new_gate();
+        let started = Arc::new(AtomicUsize::new(0));
+        let fd = BlockingWriter {
+            gate: gate.clone(),
+            started: started.clone(),
+            written: Arc::new(Mutex::new(Vec::new())),
+            error_on_release: true,
+        };
+        let (mut writer, drain) =
+            writer_shim_with_drain(Box::new(fd), SessionToken(13)).expect("writer thread");
+        writer.write_all(b"stuck").expect("queued");
+        wait_until(|| started.load(Ordering::SeqCst) >= 1);
+        assert!(!drain.wait(Duration::from_millis(20)), "still in flight");
+
+        writer.write_all(b"never written").expect("queued");
+        open_gate(&gate);
+        assert!(drain.wait(Duration::from_secs(30)), "a dead writer is done");
     }
 }

@@ -275,6 +275,7 @@ fn budgeted_client(stream: UnixStream, detached: bool, budget: Duration) -> Atta
         poisoned: false,
         write_budget: budget,
         font_ext: false,
+        input: None,
     }
 }
 
@@ -1857,6 +1858,71 @@ fn nonblocking_resize_retry_never_waits_and_recovers_after_the_host_drains() {
             rows: 30
         }
     ));
+}
+
+/// Input is written by the session's writer thread, so a close right after a
+/// paste must not let the `Detach` overtake what is still queued: the hosted
+/// program keeps running and would miss it. The writer is held at a gate until
+/// the close had time to send a `Detach` too early.
+#[test]
+fn closing_an_attached_session_delivers_queued_input_before_the_detach() {
+    struct Gated(mpsc::Receiver<()>, AttachInputWriter);
+    impl Write for Gated {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            // Blocks until the gate opens, which drops the sender.
+            let _ = self.0.recv();
+            self.1.write(buf)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            self.1.flush()
+        }
+    }
+
+    let (ours, theirs) = UnixStream::pair().expect("socketpair");
+    let client = Arc::new(Mutex::new(budgeted_client(
+        ours,
+        false,
+        ATTACH_WRITE_TIMEOUT,
+    )));
+    let (gate, gate_rx) = mpsc::channel();
+    let sink = Gated(
+        gate_rx,
+        AttachInputWriter {
+            client: client.clone(),
+        },
+    );
+    let writer =
+        queue_input_through(&client, Box::new(sink), SessionToken(1)).expect("writer thread");
+    for chunk in [b"first", b"later"] {
+        writer.lock().unwrap().write_all(chunk).expect("queued");
+    }
+    let terminal = Arc::new(Mutex::new(sample_host_terminal()));
+    let attached = Session::new_attached(SessionToken(1), terminal, writer, client, "drain", None);
+    let mut set = WorkspaceSet::new(build_local_session(), None);
+    set.push(attached);
+    set.close(SessionToken(1));
+
+    let (frames_tx, frames) = mpsc::channel();
+    let host = std::thread::spawn(move || {
+        let mut stream = theirs;
+        while let Ok(frame) = read_client_frame(&mut stream) {
+            let _ = frames_tx.send(frame);
+        }
+    });
+    assert!(
+        frames.recv_timeout(Duration::from_millis(100)).is_err(),
+        "no frame may pass the queued input"
+    );
+    drop(gate);
+    join_within(host, "fake host");
+    assert_eq!(
+        frames.try_iter().collect::<Vec<_>>(),
+        [
+            ClientFrame::Input(b"first".to_vec()),
+            ClientFrame::Input(b"later".to_vec()),
+            ClientFrame::Detach,
+        ]
+    );
 }
 
 #[test]

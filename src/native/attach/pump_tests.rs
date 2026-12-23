@@ -197,6 +197,7 @@ fn a_detach_refused_on_a_desynced_stream_keeps_reporting_the_failure() {
         poisoned: true,
         write_budget: ATTACH_WRITE_TIMEOUT,
         font_ext: false,
+        input: None,
     };
     let first = client
         .detach()
@@ -216,6 +217,7 @@ fn a_detach_that_was_sent_is_not_sent_again() {
         poisoned: false,
         write_budget: ATTACH_WRITE_TIMEOUT,
         font_ext: false,
+        input: None,
     };
     client.detach().expect("first detach");
     client.detach().expect("second detach");

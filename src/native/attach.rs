@@ -54,7 +54,7 @@ use crate::session_host::{
 };
 
 use super::pty::{PtyWriter, UserEvent};
-use super::pty_writer::{DroppedInputReason, dropped_input_error};
+use super::pty_writer::{DroppedInputReason, InputDrain, dropped_input_error};
 use super::session::SessionToken;
 
 /// Absolute budget for one whole frame written to the host. Every
@@ -131,6 +131,8 @@ pub(super) struct AttachClient {
     /// hello. Only then may a font report be sent; an older host would drop the
     /// client on the unknown frame kind.
     font_ext: bool,
+    /// The input queue that writes through this client, once one exists.
+    input: Option<InputDrain>,
 }
 
 impl AttachClient {
@@ -233,6 +235,7 @@ impl AttachClient {
                 poisoned: false,
                 write_budget: ATTACH_WRITE_TIMEOUT,
                 font_ext,
+                input: None,
             },
             AttachReader {
                 stream: read_stream,
@@ -578,11 +581,37 @@ pub(super) fn attach_input_writer(
     client: Arc<Mutex<AttachClient>>,
     session: SessionToken,
 ) -> std::io::Result<PtyWriter> {
-    let boxed = super::pty_writer::writer_shim(
-        Box::new(AttachInputWriter { client }) as Box<dyn Write + Send>,
-        session,
-    )?;
+    let sink = AttachInputWriter {
+        client: client.clone(),
+    };
+    queue_input_through(&client, Box::new(sink), session)
+}
+
+/// Start the session's input queue over `sink` and record it on `client`, so a
+/// detach can wait for it.
+fn queue_input_through(
+    client: &Mutex<AttachClient>,
+    sink: Box<dyn Write + Send>,
+    session: SessionToken,
+) -> std::io::Result<PtyWriter> {
+    let (boxed, drain) = super::pty_writer::writer_shim_with_drain(sink, session)?;
+    super::lock_recover(client).input = Some(drain);
     Ok(Arc::new(Mutex::new(boxed)))
+}
+
+/// Detach after the input already accepted for this session. Input is written
+/// by the session's writer thread, so a `Detach` sent directly can overtake it,
+/// and the host, which keeps running, would never receive the end of a paste or
+/// the last keys. The wait is bounded by [`ATTACH_WRITE_TIMEOUT`] and holds no
+/// lock. It blocks, so callers run it off the main thread.
+pub(super) fn detach_after_input(client: &Mutex<AttachClient>) -> Result<()> {
+    let input = super::lock_recover(client).input.take();
+    if let Some(input) = input
+        && !input.wait(ATTACH_WRITE_TIMEOUT)
+    {
+        tracing::warn!("detaching with input still queued: the session host is not reading");
+    }
+    super::lock_recover(client).detach()
 }
 
 /// Resolve a hosted session id to its per-user socket path, mirroring the CLI's
