@@ -2367,7 +2367,10 @@ Attaching reconnects the live PTY and terminal model. Unix control-client frame
 polls have a total per-call deadline and retain partial frames for retry. Its
 post-handshake commands have a two-second total send deadline; a zero-progress
 timeout drops only that frame, while a partial send closes the connection and
-reports unknown delivery. The session host keeps both alive through detach
+reports unknown delivery. Closing an attached tab or window first waits up to
+two seconds for input that is still queued, such as the end of a paste. If the
+host is not reading, input still queued after that is lost, without an "Input
+lost" notice. The session host keeps both alive through detach
 and attach cycles until the child exits or the idle timeout reaps it.
 Spawned Unix hosts have null standard streams and a separate process session,
 so capturing `odytty new --detached` returns its id without waiting for the

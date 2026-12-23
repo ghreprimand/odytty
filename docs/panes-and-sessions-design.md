@@ -663,7 +663,8 @@ Architecture:
   caps, and restores a live `Terminal` via `Terminal::from_snapshot_envelope`.
   This is the "close window, reopen, full scrollback intact" step.
 - **Split I/O.** The connected `UnixStream` is `try_clone`d: the original handle
-  is the write side (App thread: input/resize/detach), the clone is the read side
+  is the write side (input from the session's writer thread, resize from the App
+  thread, detach from a background thread), the clone is the read side
   (a dedicated pump thread). Both share one kernel socket, so frame ordering is
   preserved and no lock sits on the keystroke path -- mirroring how the local PTY
   path uses a separate pump thread + shared writer.
@@ -679,7 +680,8 @@ Architecture:
   and for an `mpsc` channel in tests, so the whole pump is headlessly testable
   without an event loop.
 - **Input/resize/detach** are framed as `ClientFrame::Input` / `Resize` /
-  `Detach`. Window close sends a clean `Detach`; `Drop` is a best-effort detach.
+  `Detach`. Tab and window close wait up to two seconds for queued input, then
+  send a clean `Detach`; `Drop` is a best-effort detach that does not wait.
   The host keeps the PTY + terminal model alive for later attach by id (host-side
   guarantee, already shipped).
 

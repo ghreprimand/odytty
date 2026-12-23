@@ -123,8 +123,8 @@ its cross-platform or evidence gate is not met.
   measured efficiency work, image extent consistency, tab-drag corrections
   and deferred cleanup.
 - **Shipped v0.17.6 - Compatibility and maintenance.** Optional update
-  notifications that are off by default and make no network request before
-  consent, a running-font query, DECXCPR replies, Kitty image-number display
+  notifications that are off by default and make no network request until
+  automatic checks are enabled or a manual check is requested, a running-font query, DECXCPR replies, Kitty image-number display
   and delete, refusal of partial Kitty file and shared-memory reads, whole
   soft-wrapped URL and path opening, macOS confirmation for terminal file
   opens, session host and Windows console runtime diagnostics, width-profile

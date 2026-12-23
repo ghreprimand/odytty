@@ -2155,7 +2155,11 @@ that closed while the picker was open, including when names are duplicated.
   client writer's policy stays: a zero-progress timeout drops that frame and
   keeps the stream, and a partial write tears it down. A resize frame that
   fails to send is retried from idle maintenance with a backoff
-  from 250 ms to 5 s, without blocking the window. Client detach or
+  from 250 ms to 5 s, without blocking the window. Closing an attached session
+  waits up to two seconds, off the main thread, for input already queued before
+  it sends `Detach`; if the host is not reading, input still queued after that
+  is lost. At window shutdown the existing two-second total teardown limit
+  includes this wait. Client detach or
   socket close removes only that client; the hosted PTY and bounded terminal
   model continue until the child exits or the detached idle timeout kills and
   reaps it. Public CLI commands now cover `odytty new --detached`,

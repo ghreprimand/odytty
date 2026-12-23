@@ -173,7 +173,11 @@ archive these files when their diagnostic purpose is complete.
   queue dropped its oldest input behind a stalled program, and
   `pty_input_dropped` when an attached session dropped a frame (the host was
   not reading, or the frame exceeded the protocol limit). The window also shows
-  an "Input lost" notice with the byte count. The detached session host logs
+  an "Input lost" notice with the byte count. Closing an attached session
+  while its host is not reading logs
+  `detaching with input still queued: the session host is not reading` after a
+  two-second wait, with no byte count or notice; at window shutdown the process
+  can exit before that line is written. The detached session host logs
   its own queue overflow with a discarded byte count, at most once every five
   seconds with no count lost between warnings.
 - **Build provenance.** The About panel and its **Copy diagnostics** block show

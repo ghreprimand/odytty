@@ -25,19 +25,24 @@ measurement apparatus.
 ## v0.17.6: Compatibility And Maintenance (published)
 
 Code items have passing blocking Linux, macOS, and Windows CI. Hands-on
-results for this release are recorded in the release notes; no item below
-claims device acceptance. The release notes are in
+results for this release are recorded separately; no item below claims
+device acceptance. The release notes are in
 [`docs/releases/0.17.6.md`](docs/releases/0.17.6.md).
 
 - [x] Optional update notifications, off by default: a first-launch choice,
       Settings controls, a manual check, and an availability notice. Checks
       request public release metadata from `api.github.com` only after
-      consent; nothing is downloaded or installed.
+      automatic checks are enabled or on a manual check; no update is
+      downloaded or installed.
 - [x] XTGETTCAP `odytty-font-family` and `odytty-font-size-px` report the
       running font to programs in a pane, including through a detached
       session host; a window that loses its face withdraws its report.
 - [x] DECXCPR (`CSI ? 6 n`) answers `CSI ? row ; column R` with the same
       rules as the plain cursor position report.
+- [x] Erase in line (`CSI K`) clears the pending wrap left by a full row, so
+      the next character stays on that row; unsupported modes do nothing.
+- [x] Erase in display (`CSI J`) clears the pending wrap in the same way;
+      unsupported modes do nothing.
 - [x] Kitty graphics display and the `d=n` and `d=N` deletes accept an image
       number and act on the newest image with that number.
 - [x] Kitty file, temp-file and shared-memory transmissions refuse partial
@@ -52,6 +57,9 @@ claims device acceptance. The release notes are in
       local shell still matches.
 - [x] Detached session hosts record panics and report early exits; Detach &
       switch failures name their cause.
+- [x] Closing a session attached to a session host waits up to two seconds
+      for queued input before detaching (Unix only); input still queued when
+      the host is not reading is lost.
 - [x] Tai Tham and Malayalam width-profile differences retain three cells,
       with regression coverage.
 - [x] The Wayland shortcut portal moves to zbus 6, removing the unmaintained
