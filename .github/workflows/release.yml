@@ -113,8 +113,8 @@ jobs:
 
       - name: Build AppImage
         # linuxdeploy only follows ELF NEEDED entries, so build-appimage.sh
-        # deploys the dlopen'd xkbcommon-x11, Xcursor, and Xi libraries
-        # explicitly (libxkbcommon.so.0 stays host-provided) and fails if one is
+        # deploys the dlopen'd Xcursor and Xi libraries and the matching
+        # xkbcommon and xkbcommon-x11 pair explicitly, and fails if one is
         # missing from the build host or from the finished AppDir.
         run: dist/appimage/build-appimage.sh "${VERSION}"
 
@@ -133,17 +133,25 @@ jobs:
       - name: Audit the dlopen'd libraries
         # --version cannot see libraries loaded at window creation. Every
         # library name in the shipped binary must be classified as bundled (and
-        # present in the AppImage) or host-provided; an unclassified name fails.
+        # present in the AppImage), part of the xkbcommon pair, or
+        # host-provided; an unclassified name fails.
         run: dist/appimage/smoke-test.sh audit "./odytty-${VERSION}-x86_64.AppImage"
 
       - name: Smoke test the AppImage on a minimal X11 host
-        # Starts the AppImage under Xvfb in a clean ubuntu:22.04 container that
-        # has no libxkbcommon-x11, Xcursor, or XInput package, and requires it to stay
-        # up. A missing bundled library panics at startup and fails this step.
+        # Starts the AppImage under Xvfb in clean containers that have no
+        # Xcursor or XInput package, and requires it to stay up. Covers the
+        # build release and a current one, where the host's libxkbcommon is
+        # newer than the bundled pair, the latter with and without the host's
+        # libxkbcommon-x11. A missing or mismatched library fails this step.
         run: |
-          docker run --rm -v "$PWD:/w:ro" ubuntu:22.04 \
-            sh /w/dist/appimage/smoke-test-container.sh \
-            "/w/odytty-${VERSION}-x86_64.AppImage"
+          smoke() {
+            docker run --rm -v "$PWD:/w:ro" "ubuntu:$1" \
+              sh /w/dist/appimage/smoke-test-container.sh "$2" \
+              "/w/odytty-${VERSION}-x86_64.AppImage"
+          }
+          smoke 22.04 run
+          smoke 26.04 run
+          smoke 26.04 run-host-xkb
 
       - name: Upload AppImage artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -403,15 +403,25 @@ The executable bit is required because browsers normally omit it. Without
 "permission denied".
 
 The AppImage bundles OdyTTY's own dependencies, including the libraries it loads
-at runtime on X11 (`libxkbcommon-x11`, `libXcursor`, and `libXi`), so it starts
-on a minimal X11 host. It does **not** bundle the graphics driver or the
-session libraries: it uses the host's Vulkan ICD or accelerated OpenGL/GLES
-stack, the same graphics requirement as a source build, plus the host's
-`libxkbcommon` (kept on the host so an older bundled copy never overrides a newer
-one), `libX11` or `libwayland-client`, Fontconfig, and FreeType. The
-release workflow starts the AppImage under Xvfb in a clean container that has
-none of the bundled libraries, and audits every library name in the binary
-against the bundled and host-provided lists. It is built on the oldest supported
+at runtime on X11 (`libXcursor` and `libXi`), so it starts on a minimal X11
+host. It does **not** bundle the graphics driver or the session libraries: it
+uses the host's Vulkan ICD or accelerated OpenGL/GLES stack, the same graphics
+requirement as a source build, plus the host's `libxkbcommon`, `libX11` or
+`libwayland-client`, Fontconfig, and FreeType.
+
+`libxkbcommon` and `libxkbcommon-x11` must come from the same release. On X11
+the AppImage uses the host's copies of both when the host has
+`libxkbcommon-x11`; otherwise it uses its own copies of both. On Wayland it
+always uses the host's `libxkbcommon`, because an older copy can fail on a newer
+compositor keymap. AppImages from v0.16.0 through v0.17.5 combined their own
+`libxkbcommon-x11` with the host's `libxkbcommon` and can crash at startup on
+X11 when the host's copy is newer. Update to v0.17.6 or later, or use another
+package.
+
+The release workflow starts the AppImage under Xvfb in clean containers of the
+build release and of a newer one, with and without the host's
+`libxkbcommon-x11`, and audits every library name in the binary against the
+bundled and host-provided lists. The AppImage is built on the oldest supported
 Ubuntu LTS for a wide glibc floor. This is a best-effort artifact; if GPU initialization
 fails, see [No Vulkan adapter, accelerated GL, and virtual
 machines](#no-vulkan-adapter-accelerated-gl-and-virtual-machines).

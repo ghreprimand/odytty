@@ -1,0 +1,36 @@
+#!/bin/sh
+# AppImage entry point: picks which libxkbcommon the binary will load.
+#
+# libxkbcommon and libxkbcommon-x11 share private data structures, so both must
+# come from the same release; mixing two releases crashes at startup. The
+# AppImage holds the same binary twice, and each copy looks for libraries only
+# in the lib directory next to it ($ORIGIN/../lib) and then on the host:
+#
+#   usr/bin/odytty      usr/lib has neither library, so both come from the host.
+#   usr/x11/bin/odytty  usr/x11/lib has both, from the build host's release.
+#
+# The second copy is used only for an X11 start on a host that has no usable
+# libxkbcommon-x11. A Wayland start always uses the host's libxkbcommon, because
+# an older copy can fail on a newer compositor keymap. Choosing by path keeps
+# LD_LIBRARY_PATH and similar out of the environment that shells inherit.
+here="$(dirname "$(readlink -f "$0")")"
+bin="$here/usr/bin/odytty"
+
+# Ask the dynamic loader itself (this is what ldd does; nothing is run): the
+# library and everything it needs must resolve from the host. The variables
+# apply to this one command only.
+host_has_xkbcommon_x11() {
+  trace="$(LD_TRACE_LOADED_OBJECTS=1 LD_PRELOAD=libxkbcommon-x11.so.0 "$bin" 2>/dev/null)" || return 1
+  case "$trace" in
+    *"not found"*) return 1 ;;
+    *libxkbcommon-x11.so.0*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Same backend choice as winit: Wayland if either variable is set, else X11.
+if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -z "${WAYLAND_SOCKET:-}" ] &&
+  [ -n "${DISPLAY:-}" ] && ! host_has_xkbcommon_x11; then
+  bin="$here/usr/x11/bin/odytty"
+fi
+exec "$bin" "$@"

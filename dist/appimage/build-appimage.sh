@@ -20,13 +20,14 @@
 # only, but winit loads the xkbcommon and X11 input/cursor libraries at runtime
 # (xkbcommon-dl / x11-dl), so an AppImage built from ldd alone panics at startup
 # on an X11 host that lacks libxkbcommon-x11 ("Library libxkbcommon-x11.so could
-# not be loaded"). BUNDLED_DLOPEN_LIBS below is deployed explicitly; a missing
-# one fails the build instead of shipping a bundle that dies on a minimal host.
+# not be loaded"). BUNDLED_DLOPEN_LIBS and X11_XKB_PAIR below are deployed
+# explicitly; a missing one fails the build instead of shipping a bundle that
+# dies on a minimal host.
 # dist/appimage/smoke-test.sh audits the shipped binary's dlopen set against the
 # same classification (bundled vs host-provided) and fails on any unclassified
 # name, so a dependency bump that adds a dlopen'd library cannot slip through.
 #
-# No FUSE is required: APPIMAGE_EXTRACT_AND_RUN=1 makes both linuxdeploy and the
+# No FUSE is required: APPIMAGE_EXTRACT_AND_RUN=1 makes the tools and the
 # nested appimagetool self-extract instead of mounting, which is what CI needs.
 #
 # Local overrides must be byte-identical to the pinned release assets:
@@ -115,10 +116,6 @@ else
   echo "==> downloading pinned linuxdeploy appimage plugin"
   fetch_verified "$PLUGIN_URL" "$PLUGIN_SHA256" "$PLUGIN" "linuxdeploy appimage plugin"
 fi
-# The appimage output plugin must be discoverable on PATH by linuxdeploy.
-ln -sf "$PLUGIN" "$WORK/linuxdeploy-plugin-appimage"
-export PATH="$WORK:$PATH"
-
 export APPIMAGE_EXTRACT_AND_RUN=1
 export VERSION
 # Build under the durable alias: appimagetool writes that name into both the
@@ -131,14 +128,25 @@ export LDAI_UPDATE_INFORMATION="gh-releases-zsync|ghreprimand|odytty|latest|odyt
 rm -f "$OUTPUT" "$OUTPUT.zsync"
 
 # Libraries the binary loads with dlopen at runtime that are bundled because
-# the host may lack them (a minimal X11 host has libxkbcommon but often not
-# libxkbcommon-x11, libXcursor, or libXi). Keep in sync with the classification
-# in dist/appimage/smoke-test.sh (the smoke test fails if they diverge from what
-# the binary actually loads).
+# the host may lack them. Keep both lists in sync with the classification in
+# dist/appimage/smoke-test.sh (the smoke test fails if they diverge from what
+# the binary actually loads). libXcursor and libXi can be mixed with a host
+# libX11 of another release: each is a separate project that uses the stable
+# libX11 interface, and libX11 is never bundled.
 BUNDLED_DLOPEN_LIBS=(
-  libxkbcommon-x11.so.0
   libXcursor.so.1
   libXi.so.6
+)
+
+# libxkbcommon and libxkbcommon-x11 are built from one source and share private
+# structures, so a bundled libxkbcommon-x11 with a newer host libxkbcommon
+# crashes at startup. They are deployed only as a pair, in usr/x11/lib, for an
+# X11 start on a host without libxkbcommon-x11. Every other start uses the
+# host's copies: a bundled libxkbcommon from this older release could fail to
+# compile a newer compositor keymap on Wayland. dist/appimage/AppRun chooses.
+X11_XKB_PAIR=(
+  libxkbcommon.so.0
+  libxkbcommon-x11.so.0
 )
 
 # Resolve a soname to the build host's file path (linuxdeploy --library takes a
@@ -157,13 +165,11 @@ resolve_soname() {
   printf '%s\n' "$path"
 }
 
-# libxkbcommon.so.0 stays with the host: every X11 and Wayland desktop has it,
-# and a copy from the build host's older release would override a newer host
-# copy and could fail to compile a newer compositor keymap. libxkbcommon-x11
-# needs it, so linuxdeploy would otherwise deploy it as a dependency; exclude it
-# explicitly and let the bundled libxkbcommon-x11 resolve it from the host.
+# linuxdeploy also deploys what each library needs. For libxkbcommon-x11 that
+# includes libxcb-xkb, which is wanted, and libxkbcommon, which must not reach
+# usr/lib; the pair is moved into place after this step.
 LIBRARY_ARGS=(--exclude-library libxkbcommon.so.0)
-for soname in "${BUNDLED_DLOPEN_LIBS[@]}"; do
+for soname in "${BUNDLED_DLOPEN_LIBS[@]}" libxkbcommon-x11.so.0; do
   LIBRARY_ARGS+=(--library "$(resolve_soname "$soname")")
 done
 
@@ -173,24 +179,51 @@ echo "==> bundling with linuxdeploy"
   --executable "$BIN" \
   "${LIBRARY_ARGS[@]}" \
   --desktop-file dist/linux/io.unfinished_works.odytty.desktop \
-  --icon-file dist/icons/hicolor/256x256/apps/io.unfinished_works.odytty.png \
-  --output appimage
+  --icon-file dist/icons/hicolor/256x256/apps/io.unfinished_works.odytty.png
+
+# Lay out the X11 fallback: the same binary under usr/x11/bin, whose
+# $ORIGIN/../lib is usr/x11/lib. That directory holds the xkbcommon pair and
+# links to everything else in usr/lib. The hard link adds no size.
+X11_LIB="$APPDIR/usr/x11/lib"
+mkdir -p "$APPDIR/usr/x11/bin" "$X11_LIB"
+ln "$APPDIR/usr/bin/odytty" "$APPDIR/usr/x11/bin/odytty"
+mv "$APPDIR/usr/lib/libxkbcommon-x11.so.0" "$X11_LIB/"
+XKB_CORE="$(resolve_soname libxkbcommon.so.0)"
+install -m 0644 "$XKB_CORE" "$X11_LIB/libxkbcommon.so.0"
+for lib in "$APPDIR"/usr/lib/*.so*; do
+  ln -s "../../lib/${lib##*/}" "$X11_LIB/${lib##*/}"
+done
+# linuxdeploy leaves AppRun as a symlink to the binary; remove it first so that
+# the copy does not write through the link.
+rm -f "$APPDIR/AppRun"
+install -m 0755 dist/appimage/AppRun "$APPDIR/AppRun"
 
 # Each explicitly deployed library must have landed in the AppDir under its
-# soname (linuxdeploy renames nothing, but verify rather than assume), and the
-# host-provided libxkbcommon.so.0 must not have come along as a dependency.
+# soname (linuxdeploy renames nothing, but verify rather than assume), and
+# neither half of the xkbcommon pair may be where the default start finds it.
 for soname in "${BUNDLED_DLOPEN_LIBS[@]}"; do
   if [ ! -e "$APPDIR/usr/lib/$soname" ]; then
     echo "error: $soname was not bundled into the AppDir" >&2
     exit 1
   fi
 done
-if [ -e "$APPDIR/usr/lib/libxkbcommon.so.0" ]; then
-  echo "error: libxkbcommon.so.0 was bundled; it must stay host-provided" >&2
-  exit 1
-fi
+for soname in "${X11_XKB_PAIR[@]}"; do
+  if [ ! -f "$X11_LIB/$soname" ]; then
+    echo "error: $soname was not bundled into usr/x11/lib" >&2
+    exit 1
+  fi
+  if [ -e "$APPDIR/usr/lib/$soname" ]; then
+    echo "error: $soname is in usr/lib; it must be in usr/x11/lib only" >&2
+    exit 1
+  fi
+done
 
-# linuxdeploy writes OUTPUT into the cwd (repo root).
+# Run the output plugin directly, after the layout above. It needs zsyncmake
+# from the host to write the .zsync file.
+echo "==> building the AppImage"
+"$PLUGIN" --appimage-extract-and-run --appdir "$APPDIR"
+
+# The plugin writes OUTPUT into the cwd (repo root).
 if [ ! -f "$OUTPUT" ]; then
   echo "error: expected $OUTPUT was not produced" >&2
   exit 1

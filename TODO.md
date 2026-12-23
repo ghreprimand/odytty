@@ -60,6 +60,9 @@ device acceptance. The release notes are in
 - [x] Closing a session attached to a session host waits up to two seconds
       for queued input before detaching (Unix only); input still queued when
       the host is not reading is lost.
+- [x] The AppImage starts on X11 when the host's libxkbcommon is newer than
+      the build system's: libxkbcommon and libxkbcommon-x11 always come from
+      the same release.
 - [x] Tai Tham and Malayalam width-profile differences retain three cells,
       with regression coverage.
 - [x] The Wayland shortcut portal moves to zbus 6, removing the unmaintained
