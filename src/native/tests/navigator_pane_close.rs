@@ -259,3 +259,61 @@ fn navigator_structural_focus_resolves_the_surviving_pane() {
         assert_eq!(app.focused_pane_id_for_test() as u64, expected.0);
     }
 }
+
+/// Closing the only pane exits through window shutdown, which waits for input
+/// still queued for an attached session. Reaping the session first would leave
+/// that wait to a thread the process does not outlive.
+fn assert_last_pane_is_left_for_shutdown(close: impl FnOnce(&mut App, SessionToken)) {
+    let (mut app, _) = crate::native::test_support::headless_app_with(
+        NativeOptions::default(),
+        Dimensions::new(80, 24),
+        Settings::default(),
+    );
+    let only = SessionToken(0);
+    assert!(app.session_exists_for_test(only));
+
+    close(&mut app, only);
+
+    assert!(app.pending_exit_for_test(), "the last pane exits the app");
+    assert!(
+        app.session_exists_for_test(only),
+        "the session must still be present for window shutdown"
+    );
+    app.close_all_sessions_for_test();
+    assert_eq!(app.session_count_for_test(), 0);
+}
+
+#[test]
+fn closing_the_last_focused_pane_leaves_its_session_for_shutdown() {
+    assert_last_pane_is_left_for_shutdown(|app, _| app.close_focused_pane_for_test());
+}
+
+#[test]
+fn closing_the_last_navigator_pane_leaves_its_session_for_shutdown() {
+    assert_last_pane_is_left_for_shutdown(|app, only| {
+        app.close_navigator_target_for_test(NavigatorTarget::Live(only));
+    });
+}
+
+#[test]
+fn closing_a_pane_still_reaps_it_while_a_pane_tab_or_workspace_remains() {
+    // A sibling pane, then another tab, remains.
+    let (mut app, pane_a, pane_b, second_tab) = app_with_split_and_extra_tab();
+    for pane in [pane_a, pane_b] {
+        app.focus_session_token_for_test(pane);
+        app.close_focused_pane_for_test();
+        assert!(!app.session_exists_for_test(pane));
+        assert!(!app.pending_exit_for_test());
+    }
+    assert!(app.session_exists_for_test(second_tab));
+
+    // Only another workspace remains.
+    let dims = Dimensions::new(80, 24);
+    let (terminal, writer) = headless_pair(dims);
+    app.push_headless_workspace_for_test(terminal, writer, dims);
+    assert_eq!(app.workspace_count_for_test(), 2);
+    app.close_navigator_target_for_test(NavigatorTarget::Live(second_tab));
+    assert!(!app.session_exists_for_test(second_tab));
+    assert_eq!(app.workspace_count_for_test(), 1);
+    assert!(!app.pending_exit_for_test());
+}

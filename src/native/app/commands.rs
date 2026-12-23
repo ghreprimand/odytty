@@ -1030,8 +1030,16 @@ impl App {
     /// sibling; closing the last pane of the last tab exits, mirroring
     /// [`Self::close_active_tab`].
     pub(super) fn close_focused_pane(&mut self) {
-        let focused = self.sessions.active_id();
-        if self.sessions.close(focused) {
+        self.close_pane(self.sessions.active_id());
+    }
+
+    /// Close the pane holding `token`, shared by the focused-pane close and the
+    /// navigator's pane close. The only pane of the window is not reaped here:
+    /// window shutdown reaps it, and waits for input still queued for an
+    /// attached session. A close thread started here could be cut off by the
+    /// process exit before it delivered that input.
+    pub(super) fn close_pane(&mut self, token: SessionToken) {
+        if self.sessions.is_only_pane(token) || self.sessions.close(token) {
             self.pending_exit = true;
         } else {
             // If closing collapsed the active tab back to a single pane, cancel

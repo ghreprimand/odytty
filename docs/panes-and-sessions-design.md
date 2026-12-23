@@ -680,7 +680,7 @@ Architecture:
   and for an `mpsc` channel in tests, so the whole pump is headlessly testable
   without an event loop.
 - **Input/resize/detach** are framed as `ClientFrame::Input` / `Resize` /
-  `Detach`. Tab and window close wait up to two seconds for queued input, then
+  `Detach`. Pane, tab and window close wait up to two seconds for queued input, then
   send a clean `Detach`; `Drop` is a best-effort detach that does not wait.
   The host keeps the PTY + terminal model alive for later attach by id (host-side
   guarantee, already shipped).

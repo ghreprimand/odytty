@@ -632,6 +632,18 @@ impl WorkspaceSet {
         self.workspaces.len()
     }
 
+    /// True when `token` is the only pane of the only tab of the only
+    /// workspace, so closing it closes the window.
+    pub(in crate::native) fn is_only_pane(&self, token: SessionToken) -> bool {
+        match self.workspaces.as_slice() {
+            [ws] => match ws.tabs.as_slice() {
+                [tab] => tab.layout.is_single_pane() && tab.layout.contains(token),
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
     /// True when the whole set is exactly one untouched,
     /// freshly-spawned workspace - the state a bare launch produces. Used at
     /// open-layout time to decide whether an append should CONSUME this default

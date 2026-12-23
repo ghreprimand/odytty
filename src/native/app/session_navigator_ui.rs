@@ -149,18 +149,11 @@ impl App {
                 // first; `WorkspaceSet::close` also locates nothing for a stale
                 // token, but the guard keeps the stale case a pure no-op with no
                 // focus churn. Closing the last pane of the last workspace signals
-                // app exit, mirroring `close_focused_pane`.
+                // app exit, as `close_focused_pane` does.
                 if self.sessions.locate_token(token).is_none() {
                     return;
                 }
-                if self.sessions.close(token) {
-                    self.pending_exit = true;
-                } else {
-                    if self.sessions.active_is_single_pane() {
-                        self.prefix_engine.cancel();
-                    }
-                    self.reflow_active_panes_and_redraw();
-                }
+                self.close_pane(token);
             }
             NavigatorTarget::Detached(_) => {}
         }

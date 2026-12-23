@@ -2370,7 +2370,8 @@ timeout drops only that frame, while a partial send closes the connection and
 reports unknown delivery. Closing an attached tab or window first waits up to
 two seconds for input that is still queued, such as the end of a paste. If the
 host is not reading, input still queued after that is lost, without an "Input
-lost" notice. The session host keeps both alive through detach
+lost" notice. Quitting OdyTTY while a closed tab is still waiting ends that
+wait. The session host keeps both alive through detach
 and attach cycles until the child exits or the idle timeout reaps it.
 Spawned Unix hosts have null standard streams and a separate process session,
 so capturing `odytty new --detached` returns its id without waiting for the
