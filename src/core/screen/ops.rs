@@ -639,7 +639,7 @@ impl Screen {
                 }
                 self.prompt_marks_changed |= cleared_mark;
             }
-            _ => {}
+            _ => return,
         }
         self.graphics.erase_display(
             mode,
@@ -648,6 +648,8 @@ impl Screen {
             self.dimensions.rows,
             self.dimensions.columns,
         );
+        // ED resets the Last Column Flag: the next printable starts at this column.
+        self.pending_wrap = false;
         self.mark_dirty();
     }
 
@@ -676,7 +678,7 @@ impl Screen {
                 // tail.
                 self.sever_above(self.cursor.row);
             }
-            _ => {}
+            _ => return,
         }
         // EL resets the Last Column Flag: the next printable starts at this column.
         self.pending_wrap = false;

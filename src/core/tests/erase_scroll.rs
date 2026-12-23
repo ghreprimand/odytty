@@ -589,6 +589,83 @@ fn erase_line_full_clears_pending_wrap() {
 }
 
 #[test]
+fn erase_line_unsupported_mode_keeps_pending_wrap() {
+    let mut terminal = Terminal::new(4, 2);
+    terminal.advance(b"abcd");
+    assert_eq!(terminal.screen().cursor(), Position { row: 0, column: 3 });
+
+    // An unsupported EL mode erases nothing and leaves the wrap pending, so
+    // the next printable starts the following row.
+    terminal.advance(b"\x1b[9KZ");
+
+    assert_eq!(terminal.screen().cursor(), Position { row: 1, column: 1 });
+    assert_eq!(terminal.screen().plain_text(), "abcd\nZ");
+}
+
+#[test]
+fn erase_display_from_cursor_clears_pending_wrap() {
+    let mut terminal = Terminal::new(4, 2);
+    terminal.advance(b"\x1b[2;1Hwxyz\x1b[1;1Habcd");
+    assert_eq!(terminal.screen().cursor(), Position { row: 0, column: 3 });
+
+    // ED 0 erases the last cell and every later row, and cancels the pending
+    // wrap, so the next printable replaces that cell rather than wrapping.
+    terminal.advance(b"\x1b[JZ");
+
+    assert_eq!(terminal.screen().cursor(), Position { row: 0, column: 3 });
+    assert_eq!(terminal.screen().plain_text(), "abcZ\n");
+}
+
+#[test]
+fn erase_display_to_cursor_clears_pending_wrap() {
+    let mut terminal = Terminal::new(4, 2);
+    terminal.advance(b"\x1b[2;1Hwxyz\x1b[1;1Habcd");
+    assert_eq!(terminal.screen().cursor(), Position { row: 0, column: 3 });
+
+    terminal.advance(b"\x1b[1JZ");
+
+    assert_eq!(terminal.screen().cursor(), Position { row: 0, column: 3 });
+    assert_eq!(terminal.screen().plain_text(), "   Z\nwxyz");
+}
+
+#[test]
+fn erase_display_full_clears_pending_wrap() {
+    let mut terminal = Terminal::new(4, 2);
+    terminal.advance(b"\x1b[2;1Hwxyz\x1b[1;1Habcd");
+    assert_eq!(terminal.screen().cursor(), Position { row: 0, column: 3 });
+
+    terminal.advance(b"\x1b[2JZ");
+
+    assert_eq!(terminal.screen().cursor(), Position { row: 0, column: 3 });
+    assert_eq!(terminal.screen().plain_text(), "   Z\n");
+}
+
+#[test]
+fn erase_display_with_scrollback_clears_pending_wrap() {
+    let mut terminal = Terminal::new(4, 2);
+    terminal.advance(b"\x1b[2;1Hwxyz\x1b[1;1Habcd");
+    assert_eq!(terminal.screen().cursor(), Position { row: 0, column: 3 });
+
+    // ED 3 also replaces every visible row here, so it resets the wrap too.
+    terminal.advance(b"\x1b[3JZ");
+
+    assert_eq!(terminal.screen().cursor(), Position { row: 0, column: 3 });
+    assert_eq!(terminal.screen().plain_text(), "   Z\n");
+}
+
+#[test]
+fn erase_display_unsupported_mode_keeps_pending_wrap() {
+    let mut terminal = Terminal::new(4, 2);
+    terminal.advance(b"abcd");
+    assert_eq!(terminal.screen().cursor(), Position { row: 0, column: 3 });
+
+    terminal.advance(b"\x1b[9JZ");
+
+    assert_eq!(terminal.screen().cursor(), Position { row: 1, column: 1 });
+    assert_eq!(terminal.screen().plain_text(), "abcd\nZ");
+}
+
+#[test]
 fn pacman_parallel_progress_rows_redraw_in_place() {
     let mut terminal = Terminal::new(24, 5);
     terminal.advance(b"pkg-a      0%\r\npkg-b      0%\r\nTotal (0/2)  0%");
