@@ -61,7 +61,7 @@ use super::button::{ButtonId, ButtonSpan, MAX_BUTTON_SPANS_PER_LINE, SpanReproje
 use super::paragraph_bidi::ParagraphBidi;
 use super::prompt_marks::PromptKind;
 use super::reflow::{ReflowOptions, reflow_lines_with_options, resize_keep_width_with_options};
-use super::screen::{Line, blank_row};
+use super::screen::Line;
 use super::stored_cell::{
     MarkTable, StoredCell, adopt_row_cells, hydrate_all, marks_bytes, stored_cells_bytes,
 };
@@ -1364,9 +1364,10 @@ pub(in crate::core) fn resize_lazy_with_options(
 /// the exact fight this path exists to avoid. Rows that overflow the new (taller
 /// -> shorter) window scroll into scrollback, since conhost does not resend it.
 ///
-/// Cursor placement is already deferred to the shell under `shell_owns_cursor`;
-/// the incoming cursor is kept, clamped to the new dims, and corrected by the
-/// shell's absolute repaint next tick.
+/// On a row shrink, plain empty rows at the bottom drop first (never the cursor
+/// row or any row above it, and styled blank cells count as content); only the
+/// remaining top overflow moves into scrollback, and the cursor stays on the
+/// same content row, sharing the rule in [`resize_keep_width_with_options`].
 fn resize_shell_owns_no_rewrap(
     sb: &mut Scrollback,
     rows: &mut Vec<Line>,
@@ -1374,30 +1375,27 @@ fn resize_shell_owns_no_rewrap(
     cursor: Position,
     options: ResizeOptions,
 ) -> ResizeResult {
-    let new_rows = new_dims.rows;
     let new_width = new_dims.columns;
 
     // Truncate/pad each live row to the new width (no rejoin/rewrap).
     for row in rows.iter_mut() {
         row.resize(new_width, Cell::blank());
     }
-    // Rows above the new window scroll into scrollback (conhost does not resend
-    // it, so OdyTTY keeps its own history); pad a short grid up to new_rows.
-    if rows.len() > new_rows {
-        let removed = rows.len() - new_rows;
-        for row in rows.drain(0..removed) {
-            sb.push_row(row);
-        }
+    // Share `resize_keep_width_with_options` over an empty incoming scrollback
+    // so history is not pulled into the conhost-owned viewport: trailing plain
+    // empty rows drop first, remaining top overflow moves to scrollback, and
+    // the cursor shifts with its content row.
+    let mut overflow: Vec<Line> = Vec::new();
+    let cursor = resize_keep_width_with_options(&mut overflow, rows, new_dims, cursor, true);
+    for row in overflow {
+        sb.push_row(row);
     }
-    rows.resize_with(new_rows, || blank_row(new_width));
     // Force scrollback to re-project at the new width on next access.
     sb.invalidate();
 
-    let column = cursor.column.min(new_width - 1);
-    let row = cursor.row.min(new_rows - 1);
     ResizeResult {
-        cursor: Position { row, column },
-        pending_wrap: options.cursor_pending_wrap && column == new_width - 1,
+        cursor,
+        pending_wrap: options.cursor_pending_wrap && cursor.column == new_width - 1,
         collapsed_prompt_start_row: None,
     }
 }

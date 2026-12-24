@@ -976,6 +976,90 @@ fn shell_owns_resize_preserves_scrollback_projection() {
 }
 
 #[test]
+fn shell_owns_resize_shrink_drops_empty_bottom_rows_before_scrolling_top() {
+    let mut sb = Scrollback::new();
+    let mut visible: Vec<Line> = (0..15)
+        .map(|i| content_w(&format!("line-{i:02}"), 134))
+        .collect();
+    visible.resize_with(45, || blank_row(134));
+    let cursor = Position { row: 14, column: 7 };
+
+    let result = resize_lazy_with_options(
+        &mut sb,
+        &mut visible,
+        Dimensions::new(72, 40),
+        cursor,
+        false,
+        ResizeOptions {
+            shell_owns_cursor_on_resize: true,
+            ..ResizeOptions::default()
+        },
+    );
+
+    assert!(
+        sb.physical(72).is_empty(),
+        "empty bottom rows must drop before scrolling top content into scrollback"
+    );
+    assert_eq!(visible.len(), 40);
+    assert_eq!(result.cursor, Position { row: 14, column: 7 });
+    let row0: String = visible[0].cells.iter().take(7).map(|c| c.ch).collect();
+    let row14: String = visible[14].cells.iter().take(7).map(|c| c.ch).collect();
+    assert_eq!(row0, "line-00");
+    assert_eq!(row14, "line-14");
+}
+
+#[test]
+fn shell_owns_resize_shrink_overflow_with_content_below_cursor_keeps_cursor_on_content() {
+    let mut sb = Scrollback::new();
+    let mut visible: Vec<Line> = (0..41)
+        .map(|i| content_w(&format!("row-{i:02}"), 134))
+        .collect();
+    // Row 41 has only styled blanks (non-default background): must count as content.
+    let mut styled_row = blank_row(134);
+    styled_row.cells[0] = Cell::blank_with_bg(super::Color::Indexed(2));
+    visible.push(styled_row);
+    // Rows 42..45 are plain empty blanks and should drop first.
+    visible.resize_with(45, || blank_row(134));
+    let cursor = Position { row: 10, column: 6 };
+
+    let result = resize_lazy_with_options(
+        &mut sb,
+        &mut visible,
+        Dimensions::new(72, 40),
+        cursor,
+        false,
+        ResizeOptions {
+            shell_owns_cursor_on_resize: true,
+            ..ResizeOptions::default()
+        },
+    );
+
+    // 42 content rows into 40 visible rows => 2 top rows move to scrollback.
+    let archived = sb.physical(72);
+    assert_eq!(archived.len(), 2);
+    let arch0: String = archived[0].cells.iter().take(6).map(|c| c.ch).collect();
+    let arch1: String = archived[1].cells.iter().take(6).map(|c| c.ch).collect();
+    assert_eq!(arch0, "row-00");
+    assert_eq!(arch1, "row-01");
+
+    assert_eq!(visible.len(), 40);
+    // Cursor stays on the same content row ("row-10", now at visible row 8).
+    assert_eq!(result.cursor, Position { row: 8, column: 6 });
+    let cursor_row_text: String = visible[result.cursor.row]
+        .cells
+        .iter()
+        .take(6)
+        .map(|c| c.ch)
+        .collect();
+    assert_eq!(cursor_row_text, "row-10");
+    // Styled blank row 41 survived at visible row 39.
+    assert_eq!(
+        visible[39].cells[0].attrs.background,
+        super::Color::Indexed(2)
+    );
+}
+
+#[test]
 fn terminal_set_scrollback_limit_caps_live_history() {
     let mut term = Terminal::new(W, 3);
     term.set_scrollback_limit(5);
