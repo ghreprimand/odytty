@@ -313,13 +313,11 @@ pub struct Screen {
     /// false keeps today's narrow table. Changing it reflows this screen in
     /// place and does not resize the PTY.
     ambiguous_wide: bool,
-    /// Whether the backend's shell authoritatively repaints with absolute
-    /// positioning on resize, so this terminal defers cursor placement to the
-    /// shell rather than translating the cursor itself. Set once by the native
-    /// layer from the PTY backend capability ([`Self::set_shell_owns_cursor_on_resize`]);
-    /// false for a POSIX PTY (Linux/macOS), true for the ConPTY (Windows)
-    /// backend. Passed into every resize as `ReflowOptions::shell_owns_cursor_on_resize`.
-    shell_owns_cursor_on_resize: bool,
+    /// Whether the backend reflows on resize without repainting (bundled
+    /// OpenConsole 1.25 ConPTY). Set once by the native layer from the PTY
+    /// backend capability ([`Self::set_reflow_without_repaint`]); false for a
+    /// POSIX PTY (Linux/macOS), true for the ConPTY (Windows) backend.
+    reflow_without_repaint: bool,
     saved_cursor: Option<SavedCursor>,
     primary_screen: Option<StoredScreen>,
     scroll_region: Option<ScrollRegion>,
@@ -493,6 +491,7 @@ pub struct Screen {
 }
 #[derive(Debug, Clone)]
 struct StoredScreen {
+    dimensions: Dimensions,
     rows: Vec<Line>,
     scrollback: Scrollback,
     cursor: Position,
@@ -1638,6 +1637,7 @@ impl VtDispatch for Screen {
 }
 fn blank_stored_primary(dimensions: Dimensions) -> StoredScreen {
     StoredScreen {
+        dimensions,
         rows: vec![blank_row(dimensions.columns); dimensions.rows],
         scrollback: Scrollback::new(),
         cursor: Position::default(),

@@ -51,6 +51,9 @@ struct LogicalLine {
     cursor_offset: Option<usize>,
     cursor_row_offset: Option<usize>,
     cursor_column: Option<usize>,
+    /// Flat cell offset of the old viewport's top row when tracking
+    /// `old_viewport_top_row` for the Windows Terminal top rule.
+    viewport_top_offset: Option<usize>,
     start_row: usize,
     /// OSC 133 prompt mark captured from the first physical row of this
     /// logical line; re-stamped onto the first re-wrapped physical row so marks
@@ -76,17 +79,19 @@ pub(in crate::core) struct ReflowOptions {
     /// output (ConPTY does not repaint on a bare resize) keep the
     /// content-accurate cursor.
     pub repaint_expected: bool,
-    /// Whether the backend's shell owns cursor placement on resize (ConPTY
-    /// re-emits an absolute `CUP` after `ResizePseudoConsole`). When true the
-    /// content still rewraps but the cursor keeps its incoming position,
-    /// clamped to the new dims. Production ConPTY width changes use the
-    /// separate no-rewrap path. Default false (POSIX PTYs).
-    pub shell_owns_cursor_on_resize: bool,
-    /// Combined-buffer rows preceding the old visible window (`cursor_prefix`
-    /// in `resize_lazy_with_options`). The deferred-placement cursor arm
-    /// subtracts it to recover the old visible cursor row. Direct callers
-    /// pass `0`.
-    pub combined_cursor_prefix: usize,
+    /// Whether the backend reflows on resize without repainting (bundled
+    /// OpenConsole 1.25 ConPTY). When true, trailing plain blanks up to the
+    /// cursor's offset are preserved during re-wrapping (matching OpenConsole's
+    /// `TextBuffer::Reflow` cursor-wrap rule) so a prompt's trailing space is
+    /// not lost before the next typed character. Default false (POSIX PTYs).
+    pub preserve_cursor_trailing_space: bool,
+    /// When `Some(idx)`, `combined[idx]` is the old viewport's top row, and the
+    /// new viewport top follows Windows Terminal's `Terminal::UserResize` rule
+    /// so rows already in scrollback stay in scrollback. `None` on POSIX PTYs.
+    pub old_viewport_top_row: Option<usize>,
+    /// Pre-resize column width, used with `old_viewport_top_row` for the
+    /// one-row wrap adjustment on narrowing (`new_cols < old_cols`).
+    pub old_cols: usize,
     /// East Asian Ambiguous characters occupy two columns when set.
     pub ambiguous_wide: bool,
 }
@@ -155,6 +160,7 @@ pub(in crate::core) fn reflow_lines_with_options(
     let mut current_cursor: Option<usize> = None;
     let mut current_cursor_row_offset: Option<usize> = None;
     let mut current_cursor_column: Option<usize> = None;
+    let mut current_viewport_top: Option<usize> = None;
     let mut current_row_count = 0usize;
     let mut current_start_row = 0usize;
     let mut current_mark: Option<PromptKind> = None;
@@ -178,6 +184,9 @@ pub(in crate::core) fn reflow_lines_with_options(
                 ),
                 None => kind,
             });
+        }
+        if options.old_viewport_top_row == Some(idx) {
+            current_viewport_top = Some(current.len());
         }
         if idx == cursor_abs_row {
             let column = if options.cursor_pending_wrap {
@@ -205,6 +214,7 @@ pub(in crate::core) fn reflow_lines_with_options(
                 cursor_offset: current_cursor.take(),
                 cursor_row_offset: current_cursor_row_offset.take(),
                 cursor_column: current_cursor_column.take(),
+                viewport_top_offset: current_viewport_top.take(),
                 start_row: current_start_row,
                 prompt_mark: current_mark.take(),
                 button_spans: std::mem::take(&mut current_spans),
@@ -220,6 +230,7 @@ pub(in crate::core) fn reflow_lines_with_options(
             cursor_offset: current_cursor,
             cursor_row_offset: current_cursor_row_offset,
             cursor_column: current_cursor_column,
+            viewport_top_offset: current_viewport_top,
             start_row: current_start_row,
             prompt_mark: current_mark,
             button_spans: current_spans,
@@ -248,6 +259,7 @@ pub(in crate::core) fn reflow_lines_with_options(
     // 2) Re-wrap each logical line to the new width.
     let mut new_combined: Vec<Line> = Vec::new();
     let mut cursor_dest: Option<(usize, usize)> = None;
+    let mut viewport_top_dest: Option<usize> = None;
     let mut pending_wrap_dest = false;
     let mut collapsed_prompt_start_dest: Option<usize> = None;
 
@@ -316,15 +328,23 @@ pub(in crate::core) fn reflow_lines_with_options(
         };
         // Trim trailing plain blanks fully: the cursor is mapped separately
         // (see below), so trailing blanks never need to be materialized as
-        // extra rows.
+        // extra rows. In no-repaint reflow mode (ConPTY), keep plain blanks up
+        // to the cursor's offset so a trailing space after a prompt or typed
+        // word survives resize without a shell repaint.
         let mut keep = logical.cells.len();
         while keep > 0 && logical.cells[keep - 1] == plain {
             keep -= 1;
+        }
+        if options.preserve_cursor_trailing_space
+            && let Some(off) = logical.cursor_offset
+        {
+            keep = keep.max(off.min(logical.cells.len()));
         }
         let cells = &logical.cells[..keep];
         // Where the cursor sits within this logical line's content, clamped to
         // the trimmed length (a cursor past the content lands at end-of-line).
         let cursor_target = logical.cursor_offset.map(|off| off.min(keep));
+        let viewport_top_target = logical.viewport_top_offset.map(|off| off.min(keep));
         // A command-end boundary in the mark indexes the old layout, padding
         // included; it is followed to its new cell like the cursor, so dropped
         // or added padding never moves it onto the next prompt.
@@ -342,6 +362,9 @@ pub(in crate::core) fn reflow_lines_with_options(
             if cell.layout_padding {
                 if cursor_target == Some(i) {
                     cursor_dest = Some((new_combined.len(), row_cells.len().min(new_cols - 1)));
+                }
+                if viewport_top_target == Some(i) {
+                    viewport_top_dest = Some(new_combined.len());
                 }
                 if mark_target == Some(i) {
                     mark_dest = Some((new_combined.len(), row_cells.len()));
@@ -373,6 +396,9 @@ pub(in crate::core) fn reflow_lines_with_options(
             // Cursor on a content cell: record its destination before placing.
             if cursor_target == Some(i) {
                 cursor_dest = Some((new_combined.len(), row_cells.len()));
+            }
+            if viewport_top_target == Some(i) {
+                viewport_top_dest = Some(new_combined.len());
             }
             // A boundary stamped on a wide owner's continuation cell follows
             // the owner head, whatever width the owner takes now: its
@@ -444,6 +470,13 @@ pub(in crate::core) fn reflow_lines_with_options(
                 (new_combined.len(), row_cells.len())
             } else {
                 (new_combined.len() - 1, new_cols)
+            });
+        }
+        if viewport_top_target == Some(keep) {
+            viewport_top_dest = Some(if !row_cells.is_empty() || !produced_any {
+                new_combined.len()
+            } else {
+                new_combined.len() - 1
             });
         }
         let mut cursor_end_of_content_pending = false;
@@ -552,27 +585,44 @@ pub(in crate::core) fn reflow_lines_with_options(
         }
     }
 
-    // 3) Split into scrollback + a bottom-anchored visible window.
+    // 3) Split into scrollback + visible window.
+    // On POSIX (`old_viewport_top_row.is_none()`), the visible window is
+    // bottom-anchored (`total - new_rows`). On bundled ConPTY
+    // (`old_viewport_top_row.is_some()`), apply Windows Terminal's
+    // `Terminal::UserResize` top rule so rows already in scrollback stay in
+    // scrollback and blank rows remain at the bottom after a regrow.
     let total = new_combined.len();
-    let visible_start = total.saturating_sub(new_rows);
+    let visible_start = if options.old_viewport_top_row.is_some() {
+        let max_row = total.saturating_sub(1);
+        let proposed_from_last = total.saturating_sub(new_rows);
+        let proposed_from_sb = viewport_top_dest.unwrap_or(0);
+        let mut proposed = proposed_from_last.max(proposed_from_sb);
+        if proposed == proposed_from_sb
+            && max_row < proposed_from_sb.saturating_add(new_rows.saturating_sub(1))
+            && new_cols < options.old_cols
+            && proposed > 0
+            && new_combined[proposed - 1].wrapped
+        {
+            proposed -= 1;
+        }
+        if let Some((cursor_abs, _)) = cursor_dest {
+            proposed = proposed.min(cursor_abs);
+        }
+        proposed
+    } else {
+        total.saturating_sub(new_rows)
+    };
     let new_scrollback: Vec<Line> = new_combined.drain(0..visible_start).collect();
     let mut visible = new_combined;
+    if visible.len() > new_rows {
+        visible.truncate(new_rows);
+    }
     while visible.len() < new_rows {
         visible.push(blank_row(new_cols));
     }
 
     *scrollback = new_scrollback;
     *rows = visible;
-
-    // Backend authoritatively repaints with absolute positioning on resize
-    // (ConPTY/conhost): suppress ALL cursor translation and keep the incoming
-    // cursor clamped to the new dims (the `None` arm below). The content rewrap
-    // above still applied (history recovery); only cursor placement is deferred
-    // to the shell's repaint. Keep the incoming pending-wrap - the shell owns it.
-    if options.shell_owns_cursor_on_resize {
-        cursor_dest = None;
-        pending_wrap_dest = options.cursor_pending_wrap;
-    }
 
     let cursor = match cursor_dest {
         Some((abs_row, col)) => {
@@ -583,32 +633,8 @@ pub(in crate::core) fn reflow_lines_with_options(
                 column,
             }
         }
-        // Cursor placement is deferred to the shell (the
-        // `shell_owns_cursor_on_resize` / ConPTY path forces `cursor_dest =
-        // None`): keep the incoming cursor at its old VISIBLE position, clamped
-        // to the new dims, so it does not jump before the shell's absolute
-        // repaint corrects it on the next pump tick.
-        //
-        // `cursor.row` here is a COMBINED-buffer row. In the production lazy
-        // path it equals `combined_cursor_prefix + old_visible_row` (the resize
-        // prepends `combined_cursor_prefix` pulled-scrollback rows to the live
-        // grid before reflow). Subtracting the TRUE prefix recovers exactly the
-        // old visible row regardless of how the prefix re-wrapped.
-        //
-        // We deliberately subtract `combined_cursor_prefix`, NOT `visible_start`:
-        // when content ABOVE the cursor rewraps into more (or fewer) rows on a
-        // width change, `visible_start` (= total - new_rows) diverges from the
-        // prefix, so `cursor.row - visible_start` would fling the cursor off its
-        // visible row (to the top on a shrink that expands the history above).
-        // Computing the old visible row from the old grid geometry is equivalent
-        // but needs the old dims threaded here too; subtracting the prefix is the
-        // minimal, exact recovery. Direct callers pass prefix `0`, so this is a
-        // no-op for them.
         None => Position {
-            row: cursor
-                .row
-                .saturating_sub(options.combined_cursor_prefix)
-                .min(new_rows - 1),
+            row: cursor.row.min(new_rows - 1),
             column: cursor.column.min(new_cols - 1),
         },
     };
@@ -642,9 +668,9 @@ pub(in crate::core) fn reflow_lines_with_options(
 /// continuation), which holds for every state real terminal operations produce;
 /// the width-changing path remains the general, unconditional reflow.
 ///
-/// Thin `shell_owns_cursor=false` wrapper over [`resize_keep_width_with_options`],
-/// used by the differential parity oracle tests; production goes through
-/// `resize_keep_width_with_options` so the ConPTY cursor-deferral flag threads.
+/// Thin `preserve_cursor_trailing_space=false` wrapper over
+/// [`resize_keep_width_with_options`], used by the differential parity oracle
+/// tests; production goes through `resize_keep_width_with_options`.
 #[cfg(test)]
 pub(in crate::core) fn resize_keep_width(
     scrollback: &mut Vec<Line>,
@@ -655,20 +681,19 @@ pub(in crate::core) fn resize_keep_width(
     resize_keep_width_with_options(scrollback, rows, dimensions, cursor, false)
 }
 
-/// Width-unchanged fast path with the `shell_owns_cursor_on_resize` flag.
+/// Width-unchanged fast path with the `preserve_cursor_trailing_space` flag.
 ///
-/// When `shell_owns_cursor` is true (the ConPTY backend), the cursor is kept at
-/// its incoming column clamped to the new width instead of being snapped to its
-/// row's trimmed content - mirroring the cursor-deferral the width-changing path
-/// applies, so the shell's absolute repaint owns placement. When false the
-/// behavior is byte-identical to today (the `resize_keep_width` wrapper above),
-/// keeping `reflow_fast_path_tests` parity with `reflow_lines`.
+/// When `preserve_cursor_trailing_space` is true (bundled ConPTY, which does
+/// not repaint on resize), the cursor keeps its incoming column clamped to the
+/// width instead of snapping left over trailing spaces before the cursor. When
+/// false the behavior is byte-identical to `reflow_lines` (the
+/// `resize_keep_width` wrapper above), keeping `reflow_fast_path_tests` parity.
 pub(in crate::core) fn resize_keep_width_with_options(
     scrollback: &mut Vec<Line>,
     rows: &mut Vec<Line>,
     dimensions: Dimensions,
     cursor: Position,
-    shell_owns_cursor: bool,
+    preserve_cursor_trailing_space: bool,
 ) -> Position {
     let width = dimensions.columns;
     let new_rows = dimensions.rows;
@@ -682,11 +707,11 @@ pub(in crate::core) fn resize_keep_width_with_options(
     // Snap the cursor column to its row's trimmed content, mirroring
     // `reflow_lines`: a cursor sitting on (or past) trailing blanks lands at the
     // end of content. An interior soft-wrapped row is full, so its content
-    // length is the full width and the column is preserved. When the shell owns
-    // the cursor (ConPTY), skip the snap and keep the incoming column clamped -
-    // the shell's absolute repaint will place it.
+    // length is the full width and the column is preserved. When trailing
+    // spaces before the cursor are preserved (no-repaint ConPTY mode), skip the
+    // snap and keep the incoming column clamped.
     let plain = Cell::blank();
-    let cursor_col = if shell_owns_cursor {
+    let cursor_col = if preserve_cursor_trailing_space {
         cursor.column.min(width.saturating_sub(1))
     } else {
         let row = &combined[cursor_abs];
@@ -1000,8 +1025,9 @@ mod tests {
                 // (row_offset >= produced_rows) is what protects this case, not
                 // the discriminator, so honor the override here.
                 repaint_expected: true,
-                shell_owns_cursor_on_resize: false,
-                combined_cursor_prefix: 0,
+                preserve_cursor_trailing_space: false,
+                old_viewport_top_row: None,
+                old_cols: 0,
                 ambiguous_wide: false,
             },
         );
@@ -1091,8 +1117,9 @@ mod tests {
                     // output between subsequent resizes, so the flag is true for
                     // the first resize and false thereafter.
                     repaint_expected: i == 0,
-                    shell_owns_cursor_on_resize: false,
-                    combined_cursor_prefix: 0,
+                    preserve_cursor_trailing_space: false,
+                    old_viewport_top_row: None,
+                    old_cols: 0,
                     ambiguous_wide: false,
                 },
             );
@@ -1109,182 +1136,15 @@ mod tests {
         );
     }
 
-    /// Build a single long logical line of `text_len` 'x' chars, soft-wrapped at
-    /// `dims.columns` into as many physical rows as needed (full rows marked
-    /// `wrapped`, the tail `unwrapped` + blank-padded), then blank-padded to
-    /// `dims.rows`. Returns `(scrollback=empty, rows, cursor)`.
-    fn long_wrapped_line(
-        text_len: usize,
-        dims: Dimensions,
-        cursor_row: usize,
-        cursor_col: usize,
-    ) -> (Vec<Line>, Vec<Line>, Position) {
-        let w = dims.columns;
-        let mut rows: Vec<Line> = Vec::new();
-        let mut remaining = text_len;
-        while remaining > 0 {
-            let take = remaining.min(w);
-            let mut cells: Vec<Cell> = (0..take)
-                .map(|_| Cell::new('x', Attrs::default()))
-                .collect();
-            if remaining <= w {
-                while cells.len() < w {
-                    cells.push(Cell::blank());
-                }
-                rows.push(Line::unwrapped(cells));
-            } else {
-                rows.push(Line::wrapped(cells));
-            }
-            remaining -= take;
-        }
-        while rows.len() < dims.rows {
-            rows.push(blank_row(w));
-        }
-        (
-            Vec::new(),
-            rows,
-            Position {
-                row: cursor_row,
-                column: cursor_col,
-            },
-        )
-    }
-
     #[test]
-    fn shell_owns_cursor_defers_placement_and_flag_false_unchanged() {
-        // A long logical line wrapped at width 50 with the cursor on a
-        // continuation row. With `shell_owns_cursor_on_resize` TRUE the cursor
-        // stays at its incoming position clamped to the new dims (the foot model:
-        // defer to the shell's absolute repaint). With the flag FALSE the same
-        // inputs translate the cursor (today's behavior) to a DIFFERENT position
-        // - proving the flag is load-bearing and the buffer is non-trivial.
-        let old = Dimensions::new(50, 28);
-        let new = Dimensions::new(100, 28);
-        let cin_row = 2;
-        let cin_col = 12;
-        let text_len = 140; // 3 wrapped rows at width 50 (50 + 50 + 40)
-
-        let (mut sb_t, mut rows_t, cursor) = long_wrapped_line(text_len, old, cin_row, cin_col);
-        let res_true = reflow_lines_with_options(
-            &mut sb_t,
-            &mut rows_t,
-            new,
-            cursor,
-            ReflowOptions {
-                preserve_cursor_physical_line: true,
-                cursor_pending_wrap: false,
-                collapse_prompt_start_row: None,
-                repaint_expected: true,
-                shell_owns_cursor_on_resize: true,
-                combined_cursor_prefix: 0,
-                ambiguous_wide: false,
-            },
-        );
-        assert_eq!(
-            res_true.cursor,
-            Position {
-                row: cin_row.min(new.rows - 1),
-                column: cin_col.min(new.columns - 1),
-            },
-            "flag true must keep the incoming cursor clamped to new dims"
-        );
-
-        let (mut sb_f, mut rows_f, cursor_f) = long_wrapped_line(text_len, old, cin_row, cin_col);
-        let res_false = reflow_lines_with_options(
-            &mut sb_f,
-            &mut rows_f,
-            new,
-            cursor_f,
-            ReflowOptions {
-                preserve_cursor_physical_line: true,
-                cursor_pending_wrap: false,
-                collapse_prompt_start_row: None,
-                repaint_expected: true,
-                shell_owns_cursor_on_resize: false,
-                combined_cursor_prefix: 0,
-                ambiguous_wide: false,
-            },
-        );
-        assert_ne!(
-            res_false.cursor, res_true.cursor,
-            "flag false must translate the cursor (proves the flag changes behavior)"
-        );
-    }
-
-    #[test]
-    fn shell_owns_cursor_trace_replay_pins_recorded_geometries() {
-        // The three divergences recorded in a resize-storm trace, where a
-        // reflow that translated the cursor flung it far from where
-        // PSReadLine's absolute repaint placed it. With
-        // `shell_owns_cursor_on_resize` true the cursor must stay at its
-        // incoming position clamped to the new dims - no row/col jump - so the
-        // shell's repaint owns placement.
-        //
-        // ((old_cols, old_rows), (in_row, in_col), (new_cols, new_rows),
-        //  (documented_bad_out_row, documented_bad_out_col))
-        let cases = [
-            (
-                (50usize, 28usize),
-                (8usize, 12usize),
-                (100usize, 28usize),
-                (5usize, 62usize),
-            ),
-            ((100, 28), (16, 34), (50, 28), (24, 34)),
-            ((31, 27), (24, 16), (100, 27), (26, 46)),
-        ];
-        for ((oc, or), (cin_row, cin_col), (nc, nr), (bad_row, bad_col)) in cases {
-            // A long line that wraps at the old width and is tall enough to put
-            // the cursor on a wrapped continuation row, so today's rewrap would
-            // genuinely relocate it.
-            let text_len = oc * (cin_row + 2);
-            let (mut sb, mut rows, cursor) =
-                long_wrapped_line(text_len, Dimensions::new(oc, or), cin_row, cin_col);
-
-            let result = reflow_lines_with_options(
-                &mut sb,
-                &mut rows,
-                Dimensions::new(nc, nr),
-                cursor,
-                ReflowOptions {
-                    preserve_cursor_physical_line: true,
-                    cursor_pending_wrap: false,
-                    collapse_prompt_start_row: None,
-                    repaint_expected: true,
-                    shell_owns_cursor_on_resize: true,
-                    combined_cursor_prefix: 0,
-                    ambiguous_wide: false,
-                },
-            );
-
-            let expected = Position {
-                row: cin_row.min(nr - 1),
-                column: cin_col.min(nc - 1),
-            };
-            assert_eq!(
-                result.cursor, expected,
-                "shell-owns-cursor must keep incoming cursor clamped ({oc}x{or} -> {nc}x{nr})"
-            );
-            assert_ne!(
-                result.cursor,
-                Position {
-                    row: bad_row,
-                    column: bad_col,
-                },
-                "must not reproduce the captured fling ({oc}x{or} -> {nc}x{nr})"
-            );
-        }
-    }
-
-    #[test]
-    fn shell_owns_cursor_fast_path_keeps_incoming_skips_trailing_snap() {
-        // The width-UNCHANGED fast path (`resize_keep_width_with_options`) is
-        // production-reachable on Windows via a row-only resize (dragging the
-        // window's bottom edge): `resize_lazy_with_options` routes it to the
-        // fast path, where ConPTY still repaints absolutely, so the cursor must
-        // be kept (not snapped to trailing content). Buffer: a short-content row
-        // with the cursor sitting in the trailing-blank region past the content.
+    fn preserve_cursor_trailing_space_fast_path_skips_trailing_snap() {
+        // The width-unchanged fast path (`resize_keep_width_with_options`) is
+        // reached on Windows on a row-only resize. When
+        // `preserve_cursor_trailing_space` is true (bundled ConPTY, which does
+        // not repaint on resize), the cursor keeps its incoming column instead
+        // of snapping left over trailing spaces before the cursor.
         let rows = vec![content("abc"), blank(), blank(), blank()];
-        // Cursor at column 6, well past "abc" (content end = 3), in the blanks.
+        // Cursor at column 6, past "abc" (content end = 3), in the blanks.
         let cursor = Position { row: 0, column: 6 };
         // Same width W (fast path), shrink rows (row-only resize).
         let dims = Dimensions::new(W, 3);
@@ -1299,22 +1159,18 @@ mod tests {
         let cur_false =
             resize_keep_width_with_options(&mut sb_false, &mut rows_false, dims, cursor, false);
 
-        // shell_owns_cursor: keep the incoming column clamped to width, skip the
-        // trailing-content snap.
         assert_eq!(
             cur_true.column,
             cursor.column.min(W - 1),
-            "fast path must keep the incoming cursor when the shell owns it"
+            "fast path must keep trailing space before cursor when preserving"
         );
-        // Default path snaps the cursor back to the content end (column 3), so
-        // the two must differ - proving the fast-path branch is load-bearing.
         assert_eq!(
             cur_false.column, 3,
             "default fast path snaps to content end"
         );
         assert_ne!(
             cur_true.column, cur_false.column,
-            "fast-path shell-owns-cursor branch must change behavior"
+            "fast-path preserve_cursor_trailing_space branch must change behavior"
         );
     }
 }

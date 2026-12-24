@@ -442,52 +442,41 @@ fn reflow_maps_cursor_on_wide_continuation_to_lead() {
 }
 
 #[test]
-fn shell_owns_cursor_setter_getter_behavior_tie() {
-    // ConPTY cursor ownership preserves the incoming physical cursor; the model
-    // default translates it. Both cases print the same wrapped line and do the
-    // same width-changing resize: the default (false) moves the cursor to the
-    // end of content, the shell-owns path (true) keeps it clamped to the new
-    // dimensions for the shell's repaint.
-    let line = b"$ hello"; // 7 cols; at width 4 wraps to "$ he" / "llo"
+fn reflow_without_repaint_setter_getter_behavior_tie() {
+    // On a POSIX PTY (default: reflow_without_repaint=false), narrowing a
+    // prompt line keeps `preserve_cursor_physical_line` so a SIGWINCH relative
+    // repaint clears from the old row offset; on bundled ConPTY (true), no
+    // repaint comes, so resize maps the cursor to its content-accurate wrapped
+    // row and does not collapse an OSC 133;A prompt.
+    let line = b"\x1b]133;A\x07$ hello world"; // 13 cols on a 20-col screen
 
-    // false (default): getter false, resize translates to end-of-content.
-    let mut translate = Terminal::new(4, 3);
+    // false (default / POSIX): getter false, OSC 133;A prompt collapses on shrink.
+    let mut posix = Terminal::new(20, 4);
     assert!(
-        !translate.shell_owns_cursor_on_resize(),
+        !posix.reflow_without_repaint(),
         "model default must be false (the Linux/POSIX value)"
     );
-    translate.advance(line);
-    let incoming = translate.screen().cursor();
-    translate.resize(20, 3);
-    let translated = translate.screen().cursor();
+    posix.advance(line);
+    posix.resize(8, 4);
     assert_eq!(
-        translated,
+        posix.screen().cursor(),
         Position { row: 0, column: 7 },
-        "default path must translate the cursor to end-of-content"
+        "POSIX path must keep prompt-collapse behavior on shrink"
     );
 
-    // true (ConPTY/Windows): getter true, resize defers (incoming clamped).
-    let mut defer = Terminal::new(4, 3);
-    defer.set_shell_owns_cursor_on_resize(true);
+    // true (ConPTY / Windows): getter true, line wraps and cursor follows content.
+    let mut conpty = Terminal::new(20, 4);
+    conpty.set_reflow_without_repaint(true);
     assert!(
-        defer.shell_owns_cursor_on_resize(),
+        conpty.reflow_without_repaint(),
         "getter must report the value the setter stored"
     );
-    defer.advance(line);
-    assert_eq!(defer.screen().cursor(), incoming, "same pre-resize state");
-    defer.resize(20, 3);
-    let deferred = defer.screen().cursor();
+    conpty.advance(line);
+    conpty.resize(8, 4);
     assert_eq!(
-        deferred,
-        Position {
-            row: incoming.row.min(2),
-            column: incoming.column.min(19),
-        },
-        "shell-owns must keep the incoming cursor clamped to new dims"
-    );
-    assert_ne!(
-        deferred, translated,
-        "shell-owns must DEFER, not translate (proves the flag is load-bearing)"
+        conpty.screen().cursor(),
+        Position { row: 1, column: 5 },
+        "no-repaint reflow must wrap the prompt and place cursor at content end"
     );
 }
 

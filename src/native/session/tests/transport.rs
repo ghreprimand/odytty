@@ -11,13 +11,12 @@ use crate::native::session::transport::RemoteReconnect;
 // discarding waker on macOS (winit cannot build an event loop off the main
 // thread there). A display-less Linux host reports them unavailable.
 #[test]
-fn spawned_local_pane_wires_shell_owns_cursor_from_backend() {
+fn spawned_local_pane_wires_reflow_without_repaint_from_backend() {
     // Guards the split/new-tab local-pane path (`insert_local_session_with`,
-    // via `spawn`): the pane's terminal must carry the backend's resize
-    // cursor-authority capability. On Windows CI the spawned ConPTY backend
-    // returns true (≠ the model default false), so a missing/incorrect wire
-    // FAILS here; on Linux both are false (byte-identical), so this is the
-    // cross-platform funnel guard that only Windows can fully exercise.
+    // via `spawn`): the pane's terminal must carry the backend's
+    // `reflow_without_repaint` capability. On Windows CI the spawned ConPTY
+    // backend returns true (vs. the model default false), so a missing wire
+    // fails there; on Linux both are false.
     let Some(mut sessions) = tabset_with_proxy_for_test() else {
         return;
     };
@@ -32,15 +31,15 @@ fn spawned_local_pane_wires_shell_owns_cursor_from_backend() {
         .expect("spawned pane is local")
         .lock()
         .expect("pty lock")
-        .shell_repaints_on_resize();
+        .reflows_without_repaint();
     let wired = session
         .terminal
         .lock()
         .expect("terminal lock")
-        .shell_owns_cursor_on_resize();
+        .reflow_without_repaint();
     assert_eq!(
         wired, expected,
-        "spawned pane must wire shell_owns_cursor_on_resize from the backend capability"
+        "spawned pane must wire reflow_without_repaint from the backend capability"
     );
 
     assert!(!sessions.close(token));
@@ -266,99 +265,119 @@ fn spawn_inherits_an_explicit_working_directory() {
 }
 
 #[test]
-fn resize_all_panes_honors_shell_owns_cursor_through_app_entry_point() {
-    // END-TO-END guard for the path the USER'S window actually drives.
-    // The Screen-unit `shell_owns_cursor_setter_getter_behavior_tie` proves
-    // `Terminal::resize` honors the flag; this proves the flag survives and
-    // is honored when the resize is driven through `resize_all_panes` - the
-    // exact entry point the App calls on every `Resized` event. It closes
-    // the gap between "the flag is SET on the session terminal at creation"
-    // (the spawned-pane wire test) and "the flag is HONORED in the resize
-    // the user sees," which the Windows on-device cursor-translation
-    // trace put in question.
-    //
-    // Both arms set up the identical wrapped buffer at 4x3 ("$ hello" →
-    // "$ he" / "llo", cursor on the continuation row), then drive a
-    // width-changing resize to 20x3 THROUGH `resize_all_panes` (cell 10x20,
-    // content 200x60 → 20 cols x 3 rows for the single pane). A translation
-    // would land the cursor at end-of-content (0,7); a clamp keeps it at the
-    // incoming continuation position (1,3). The two outcomes differ, so the
-    // assertion cannot pass by coincidence.
+fn resize_all_panes_honors_reflow_without_repaint_through_app_entry_point() {
+    // End-to-end guard for the App resize path (`resize_all_panes`): verifies
+    // that `reflow_without_repaint` survives and controls whether narrowing a
+    // prompt line collapses/pins the cursor (POSIX SIGWINCH) or wraps cleanly
+    // with content-accurate cursor mapping (bundled ConPTY).
     use crate::core::Position;
-    let content = PaneRect::new(0.0, 0.0, 200.0, 60.0);
+    let content = PaneRect::new(0.0, 0.0, 80.0, 80.0);
     let (cell_w, cell_h, divider_px) = (10u32, 20u32, 1.0f32);
 
-    // Shared setup: build a single-pane WorkspaceSet, force the pane's terminal to
-    // the wrapped 4x3 state, and return the incoming (pre-resize) cursor.
-    let setup = |shell_owns: bool| -> (WorkspaceSet, Position) {
+    let setup = |reflow_only: bool| -> WorkspaceSet {
         let sessions = WorkspaceSet::new(build_session(), None);
-        let incoming = {
+        {
             let session = sessions.active();
             let mut terminal = session.terminal.lock().expect("terminal lock");
-            terminal.set_shell_owns_cursor_on_resize(shell_owns);
-            terminal.resize(4, 3);
-            terminal.advance(b"$ hello");
-            terminal.screen().cursor()
-        };
-        (sessions, incoming)
+            terminal.set_reflow_without_repaint(reflow_only);
+            terminal.resize(20, 4);
+            terminal.advance(b"\x1b]133;A\x07$ hello world");
+        }
+        sessions
     };
 
-    // DEFAULT (false): the App resize path TRANSLATES the cursor to
-    // end-of-content - the historical Linux/POSIX behavior and the exact
-    // symptom captured on Windows on-device when the flag is not live at
-    // resize time.
-    let (mut translate, incoming) = setup(false);
-    assert_eq!(
-        incoming,
-        Position { row: 1, column: 3 },
-        "pre-resize wrapped state must put the cursor on the continuation row"
-    );
-    translate.resize_all_panes(content, cell_w, cell_h, divider_px, 0.0);
-    let translated = {
-        let session = translate.active();
+    let mut posix = setup(false);
+    posix.resize_all_panes(content, cell_w, cell_h, divider_px, 0.0);
+    let posix_cursor = {
+        let session = posix.active();
         let terminal = session.terminal.lock().expect("terminal lock");
         terminal.screen().cursor()
     };
     assert_eq!(
-        translated,
+        posix_cursor,
         Position { row: 0, column: 7 },
-        "default path must translate the cursor through resize_all_panes \
-         (this reproduces the on-device symptom when the flag is false)"
+        "POSIX path must keep prompt-collapse behavior through resize_all_panes"
     );
 
-    // SHELL-OWNS (true, the ConPTY/Windows capability): the App resize path
-    // must DEFER - keep the incoming cursor clamped to the new dims for the
-    // shell's absolute repaint to own. This is the assertion that fails if
-    // any layer between the wired terminal and `resize_all_panes` drops or
-    // ignores the flag.
-    let (mut defer, incoming_defer) = setup(true);
-    assert_eq!(incoming_defer, incoming, "identical pre-resize state");
-    defer.resize_all_panes(content, cell_w, cell_h, divider_px, 0.0);
-    let (deferred, flag_survived) = {
-        let session = defer.active();
+    let mut conpty = setup(true);
+    conpty.resize_all_panes(content, cell_w, cell_h, divider_px, 0.0);
+    let (conpty_cursor, flag_survived) = {
+        let session = conpty.active();
         let terminal = session.terminal.lock().expect("terminal lock");
         (
             terminal.screen().cursor(),
-            terminal.shell_owns_cursor_on_resize(),
+            terminal.reflow_without_repaint(),
         )
     };
     assert_eq!(
-        deferred,
-        Position {
-            row: incoming.row.min(2),
-            column: incoming.column.min(19),
-        },
-        "shell-owns path must defer (clamp) the cursor through resize_all_panes, \
-         not translate it"
+        conpty_cursor,
+        Position { row: 1, column: 5 },
+        "no-repaint reflow path must wrap the prompt and place cursor at content end"
     );
     assert!(
         flag_survived,
-        "resize_all_panes must not clobber the shell_owns_cursor capability"
+        "resize_all_panes must not clobber the reflow_without_repaint capability"
     );
-    assert_ne!(
-        deferred, translated,
-        "clamp and translate must differ, or the guard is vacuous"
+    assert_ne!(conpty_cursor, posix_cursor);
+}
+
+#[test]
+fn reflow_all_panes_for_drag_defers_model_reflow_on_reflow_without_repaint() {
+    // On a no-repaint ConPTY backend, intermediate divider-drag widths must not
+    // reflow the model (which would move rows into scrollback that ConPTY never
+    // saw). Dragging narrow and back to the start leaves scrollback untouched;
+    // releasing at a new width resizes once.
+    let mut sessions = WorkspaceSet::new(build_session(), None);
+    {
+        let session = sessions.active();
+        let mut terminal = session.terminal.lock().expect("terminal lock");
+        terminal.set_reflow_without_repaint(true);
+        terminal.resize(10, 4);
+        terminal.advance(b"0123456789\r\nline2\r\nline3\r\nline4");
+        assert_eq!(terminal.screen().scrollback_len(), 0);
+    }
+
+    let (cell_w, cell_h, divider_px) = (10u32, 20u32, 1.0f32);
+    // Live drag passes through a narrow 5x4 rect, then returns to 10x4.
+    sessions.reflow_all_panes_for_drag(
+        PaneRect::new(0.0, 0.0, 50.0, 80.0),
+        cell_w,
+        cell_h,
+        divider_px,
+        0.0,
     );
+    sessions.resize_all_panes(
+        PaneRect::new(0.0, 0.0, 100.0, 80.0),
+        cell_w,
+        cell_h,
+        divider_px,
+        0.0,
+    );
+    {
+        let session = sessions.active();
+        let terminal = session.terminal.lock().expect("terminal lock");
+        assert_eq!(terminal.screen().dimensions(), Dimensions::new(10, 4));
+        assert_eq!(
+            terminal.screen().scrollback_len(),
+            0,
+            "returning to start size after drag must not have pushed rows into scrollback"
+        );
+    }
+
+    // Releasing at a narrower 5x4 size applies that single resize once.
+    sessions.resize_all_panes(
+        PaneRect::new(0.0, 0.0, 50.0, 80.0),
+        cell_w,
+        cell_h,
+        divider_px,
+        0.0,
+    );
+    {
+        let session = sessions.active();
+        let terminal = session.terminal.lock().expect("terminal lock");
+        assert_eq!(terminal.screen().dimensions(), Dimensions::new(5, 4));
+        assert_eq!(terminal.screen().scrollback_len(), 1);
+    }
 }
 
 #[test]

@@ -1309,6 +1309,7 @@ impl Screen {
         // runs still sees a consistent cap, and the restored primary keeps its.
         let sb_limit = self.scrollback.limit();
         let primary_screen = StoredScreen {
+            dimensions: self.dimensions,
             rows: std::mem::replace(&mut self.rows, alt_rows),
             scrollback: std::mem::replace(&mut self.scrollback, Scrollback::with_limit(sb_limit)),
             cursor: self.cursor,
@@ -1414,6 +1415,42 @@ impl Screen {
             self.active_prompt_input_start = primary_screen.active_prompt_input_start;
             self.active_edit_region = primary_screen.active_edit_region;
             self.active_prompt_start = primary_screen.active_prompt_start;
+            if primary_screen.dimensions != self.dimensions {
+                let old_dims = primary_screen.dimensions;
+                let width_unchanged = old_dims.columns == self.dimensions.columns;
+                let cursor_in = if restore_cursor {
+                    primary_screen.cursor
+                } else {
+                    Position {
+                        row: self.cursor.row.min(old_dims.rows - 1),
+                        column: self.cursor.column.min(old_dims.columns - 1),
+                    }
+                };
+                let result = resize_lazy_with_options(
+                    &mut self.scrollback,
+                    &mut self.rows,
+                    self.dimensions,
+                    cursor_in,
+                    width_unchanged,
+                    ResizeOptions {
+                        preserve_cursor_physical_line: false,
+                        cursor_pending_wrap: self.pending_wrap,
+                        collapse_prompt_start_row: None,
+                        repaint_expected: false,
+                        reflow_without_repaint: self.reflow_without_repaint,
+                        old_cols: old_dims.columns,
+                    },
+                );
+                self.cursor = result.cursor;
+                self.pending_wrap = result.pending_wrap;
+                if old_dims.rows != self.dimensions.rows {
+                    self.scroll_region = None;
+                }
+                if !width_unchanged {
+                    self.reanchor_prompt_input_start(self.dimensions.columns);
+                }
+                self.rebuild_button_refcounts();
+            }
             self.graphics.leave_alternate();
             self.mark_dirty();
         }

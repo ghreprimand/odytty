@@ -368,18 +368,16 @@ impl Terminal {
         self.screen.set_cell_metrics(width_px, height_px);
     }
 
-    /// Set whether the backend's shell owns cursor placement on resize.
-    /// See [`Screen::set_shell_owns_cursor_on_resize`].
-    pub fn set_shell_owns_cursor_on_resize(&mut self, value: bool) {
-        self.screen.set_shell_owns_cursor_on_resize(value);
+    /// Set whether the backend reflows on resize without repainting.
+    /// See [`Screen::set_reflow_without_repaint`].
+    pub fn set_reflow_without_repaint(&mut self, value: bool) {
+        self.screen.set_reflow_without_repaint(value);
     }
 
-    /// Whether the backend's shell owns cursor placement on resize.
-    /// See [`Screen::shell_owns_cursor_on_resize`]. Test-only (see the Screen
-    /// getter): production only sets this from the backend capability.
-    #[cfg(test)]
-    pub(crate) fn shell_owns_cursor_on_resize(&self) -> bool {
-        self.screen.shell_owns_cursor_on_resize()
+    /// Whether the backend reflows on resize without repainting.
+    /// See [`Screen::reflow_without_repaint`].
+    pub(crate) fn reflow_without_repaint(&self) -> bool {
+        self.screen.reflow_without_repaint()
     }
 
     /// Current cell pixel metrics. See [`Screen::cell_metrics`].

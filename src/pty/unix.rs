@@ -443,12 +443,11 @@ impl PtySession {
         false
     }
 
-    /// Whether the shell on this backend authoritatively repaints with ABSOLUTE
-    /// cursor positioning on every resize. False for a POSIX PTY: resize raises
-    /// `SIGWINCH`, which Linux/macOS shells service with a RELATIVE repaint the
-    /// terminal's `preserve_cursor_physical_line` override is built to cooperate
-    /// with - so OdyTTY keeps translating the cursor on resize as today.
-    pub fn shell_repaints_on_resize(&self) -> bool {
+    /// Whether this backend reflows on resize without repainting. False for a
+    /// POSIX PTY: resize raises `SIGWINCH`, which Linux/macOS shells service
+    /// with a relative repaint that OdyTTY's `preserve_cursor_physical_line`
+    /// and prompt-collapse heuristics cooperate with.
+    pub fn reflows_without_repaint(&self) -> bool {
         false
     }
 
@@ -1390,17 +1389,16 @@ mod tests {
         );
     }
 
-    /// The POSIX PTY backend delegates resize repaint to the app's SIGWINCH
-    /// handler (a RELATIVE repaint), so it must report that the shell does NOT
-    /// authoritatively repaint with absolute positioning - keeping OdyTTY's
-    /// cursor-translating reflow active on Linux/macOS (byte-identical behavior).
+    /// The POSIX PTY backend raises `SIGWINCH` on resize and expects a shell's
+    /// relative repaint, so it must report `reflows_without_repaint() == false`
+    /// to keep Linux/macOS resize behavior unchanged.
     #[test]
-    fn shell_does_not_repaint_absolutely_on_resize() {
+    fn unix_backend_expects_sigwinch_repaint_on_resize() {
         let session =
             PtySession::spawn_default_shell(TEST_DIMENSIONS).expect("spawn default shell");
         assert!(
-            !session.shell_repaints_on_resize(),
-            "unix backend must defer resize repaint to SIGWINCH, not claim absolute repaint"
+            !session.reflows_without_repaint(),
+            "unix backend must keep SIGWINCH repaint heuristics enabled"
         );
     }
 

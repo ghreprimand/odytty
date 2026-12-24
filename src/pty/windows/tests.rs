@@ -204,20 +204,297 @@ fn resize_after_pcon_close_is_a_clean_noop() {
 // pins resize-after-close without an undrained pressure loop.
 
 #[test]
-fn shell_repaints_absolutely_on_resize() {
-    // ConPTY/conhost reflows its own buffer and re-emits an absolute CUP on
-    // every ResizePseudoConsole, so the backend must report that the shell
-    // owns cursor placement on resize - this is what makes the terminal
-    // defer cursor translation to the shell on Windows.
+fn conpty_backend_reflows_without_repaint() {
+    // Bundled OpenConsole 1.25 reflows its own buffer on ResizePseudoConsole
+    // without repainting the viewport, so the backend reports
+    // reflows_without_repaint() == true.
     let session = PtySession::spawn_default_shell(Dimensions {
         rows: 24,
         columns: 80,
     })
     .expect("spawn default shell");
     assert!(
-        session.shell_repaints_on_resize(),
-        "ConPTY backend must report absolute resize repaint"
+        session.reflows_without_repaint(),
+        "ConPTY backend must report no-repaint reflow on resize"
     );
+}
+
+#[test]
+fn conpty_resize_narrow_widen_and_continue_output_matches_cursor() {
+    use crate::core::Terminal;
+    use std::io::{Read, Write};
+    use std::sync::{Arc, Mutex};
+
+    let comspec = std::env::var_os("SystemRoot")
+        .map(|root| PathBuf::from(root).join("System32").join("cmd.exe"))
+        .expect("SystemRoot is set on Windows");
+    let mut cmd = CommandBuilder::new(comspec);
+    for arg in ["/D", "/K", "prompt $G "] {
+        cmd.arg(arg);
+    }
+
+    let initial = Dimensions::new(134, 45);
+    let session = PtySession::spawn_command(initial, cmd).expect("spawn cmd under bundled ConPTY");
+    let mut reader = session.try_clone_reader().expect("clone ConPTY reader");
+    let writer = Arc::new(Mutex::new(
+        session.take_writer().expect("take ConPTY writer"),
+    ));
+    let terminal = Arc::new(Mutex::new(Terminal::new(initial.columns, initial.rows)));
+    terminal
+        .lock()
+        .expect("terminal lock")
+        .set_reflow_without_repaint(session.reflows_without_repaint());
+
+    let reader_term = Arc::clone(&terminal);
+    let reader_writer = Arc::clone(&writer);
+    let reader_thread = std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        loop {
+            match reader.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    let reply = {
+                        let mut term = reader_term.lock().expect("terminal lock");
+                        term.advance(&buf[..n]);
+                        term.take_host_output()
+                    };
+                    if !reply.is_empty()
+                        && let Ok(mut w) = reader_writer.lock()
+                    {
+                        let _ = w.write_all(&reply);
+                        let _ = w.flush();
+                    }
+                }
+            }
+        }
+    });
+
+    let visible_lines = |term: &Terminal| -> Vec<String> {
+        let dims = term.screen().dimensions();
+        (0..dims.rows)
+            .map(|r| {
+                (0..dims.columns)
+                    .filter_map(|c| term.screen().cell(r, c).map(|cell| cell.ch))
+                    .collect::<String>()
+                    .trim_end()
+                    .to_owned()
+            })
+            .collect()
+    };
+
+    let wait_for = |pred: &dyn Fn(&Terminal) -> bool, label: &str| {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            {
+                let term = terminal.lock().expect("terminal lock");
+                if pred(&term) {
+                    return;
+                }
+            }
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for {label}; visible={:?}",
+                visible_lines(&terminal.lock().expect("terminal lock"))
+            );
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    };
+
+    let send_bytes = |bytes: &[u8]| {
+        let mut w = writer.lock().expect("writer lock");
+        w.write_all(bytes).expect("write ConPTY input");
+        w.flush().expect("flush ConPTY input");
+    };
+
+    // Wait for initial interactive prompt.
+    wait_for(
+        &|t| {
+            let lines = visible_lines(t);
+            let row = t.screen().cursor().row;
+            lines.get(row).is_some_and(|l| l == ">")
+        },
+        "initial cmd prompt",
+    );
+
+    // Fill the screen and scroll lines into scrollback with 60 numbered lines.
+    send_bytes(b"for /L %i in (1,1,60) do @echo LINE_%i\r");
+    wait_for(
+        &|t| {
+            let lines = visible_lines(t);
+            let cursor = t.screen().cursor();
+            lines
+                .iter()
+                .position(|l| l == "LINE_60")
+                .is_some_and(|idx| {
+                    cursor.row > idx && lines.get(cursor.row).is_some_and(|l| l == ">")
+                })
+        },
+        "60 numbered lines and following prompt",
+    );
+
+    // Emit the 90-column line.
+    let long_line = format!("LONG_START_{}_END", "x".repeat(75));
+    assert_eq!(long_line.len(), 90);
+    send_bytes(format!("@echo {long_line}\r").as_bytes());
+    wait_for(
+        &|t| {
+            let lines = visible_lines(t);
+            let cursor = t.screen().cursor();
+            lines
+                .iter()
+                .position(|l| l == &long_line)
+                .is_some_and(|idx| {
+                    cursor.row > idx && lines.get(cursor.row).is_some_and(|l| l == ">")
+                })
+        },
+        "90-column output line and following prompt",
+    );
+
+    // Type unfinished text without CR so cmd.exe is in a live cooked read.
+    let typed_prefix = "echo TYPED_UNFINISHED_";
+    send_bytes(typed_prefix.as_bytes());
+    wait_for(
+        &|t| {
+            let lines = visible_lines(t);
+            let cursor = t.screen().cursor();
+            lines
+                .get(cursor.row)
+                .is_some_and(|l| l.contains(typed_prefix))
+        },
+        "unfinished typed command on cursor row",
+    );
+
+    // Narrow 134x45 -> 72x40 (model first, then ConPTY, matching production).
+    let narrow = Dimensions::new(72, 40);
+    terminal
+        .lock()
+        .expect("terminal lock")
+        .resize(narrow.columns, narrow.rows);
+    session.resize(narrow).expect("narrow ConPTY");
+
+    let head = long_line[..72].to_owned();
+    let tail = long_line[72..].to_owned();
+    wait_for(
+        &|t| {
+            let lines = visible_lines(t);
+            lines
+                .iter()
+                .position(|l| l == &head)
+                .is_some_and(|idx| lines.get(idx + 1).is_some_and(|l| l == &tail))
+        },
+        "narrowed 90-column line wrapped onto two consecutive rows",
+    );
+
+    // Widen 72x40 -> 134x45 (model first, then ConPTY).
+    terminal
+        .lock()
+        .expect("terminal lock")
+        .resize(initial.columns, initial.rows);
+    session.resize(initial).expect("widen ConPTY");
+
+    wait_for(
+        &|t| {
+            let lines = visible_lines(t);
+            let cursor = t.screen().cursor();
+            lines.iter().any(|l| l == &long_line)
+                && lines
+                    .get(cursor.row)
+                    .is_some_and(|l| l.contains(typed_prefix))
+        },
+        "widened 90-column line rejoined and typed command on cursor row",
+    );
+
+    // Finish the command with CR and verify cooked-read redisplay + output.
+    send_bytes(b"OK_AFTER_RESIZE\r");
+    wait_for(
+        &|t| {
+            let lines = visible_lines(t);
+            let cursor = t.screen().cursor();
+            lines
+                .iter()
+                .position(|l| l == "TYPED_UNFINISHED_OK_AFTER_RESIZE")
+                .is_some_and(|idx| {
+                    cursor.row > idx && lines.get(cursor.row).is_some_and(|l| l == ">")
+                })
+        },
+        "finished command output and following prompt",
+    );
+
+    {
+        let term = terminal.lock().expect("terminal lock");
+        let lines = visible_lines(&term);
+
+        // The 90-column output line must appear intact (exact match) once.
+        let long_matches: Vec<usize> = lines
+            .iter()
+            .enumerate()
+            .filter_map(|(i, l)| (l == &long_line).then_some(i))
+            .collect();
+        assert_eq!(
+            long_matches.len(),
+            1,
+            "90-col line must appear once after full-screen narrow+widen: {lines:?}"
+        );
+
+        // Visible numbered lines LINE_<n> must be consecutive with none erased.
+        let numbered: Vec<(usize, u32)> = lines
+            .iter()
+            .enumerate()
+            .filter_map(|(i, l)| {
+                l.strip_prefix("LINE_")
+                    .and_then(|s| s.parse::<u32>().ok())
+                    .map(|n| (i, n))
+            })
+            .collect();
+        assert!(
+            numbered.len() >= 10,
+            "expected numbered lines still visible above the 90-col line: {lines:?}"
+        );
+        for pair in numbered.windows(2) {
+            assert_eq!(
+                pair[1].0,
+                pair[0].0 + 1,
+                "numbered lines must occupy consecutive rows without gaps: {numbered:?}"
+            );
+            assert_eq!(
+                pair[1].1,
+                pair[0].1 + 1,
+                "numbered lines must be consecutive with none erased: {numbered:?}"
+            );
+        }
+        assert_eq!(
+            numbered.last().map(|(_, n)| *n),
+            Some(60),
+            "LINE_60 must remain intact above the 90-col line: {numbered:?}"
+        );
+
+        // Finished command output appears once below the 90-col line, and the
+        // prompt + cursor sit on the row below it.
+        let out_matches: Vec<usize> = lines
+            .iter()
+            .enumerate()
+            .filter_map(|(i, l)| (l == "TYPED_UNFINISHED_OK_AFTER_RESIZE").then_some(i))
+            .collect();
+        assert_eq!(
+            out_matches.len(),
+            1,
+            "finished command output must appear once: {lines:?}"
+        );
+        assert!(
+            out_matches[0] > long_matches[0],
+            "finished command output must appear below the 90-col line: {lines:?}"
+        );
+        let cursor = term.screen().cursor();
+        assert!(
+            cursor.row > out_matches[0] && cursor.column >= 2,
+            "cursor must sit at the prompt below output (got {cursor:?}): {lines:?}"
+        );
+    }
+
+    send_bytes(b"exit\r");
+    session.force_reader_eof();
+    let _ = reader_thread.join();
+    drop(session);
 }
 
 #[test]

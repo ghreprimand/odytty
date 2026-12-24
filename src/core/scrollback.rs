@@ -375,10 +375,15 @@ pub(in crate::core) struct ResizeOptions {
     /// expected to follow this one (the `preserve_cursor_physical_line`
     /// override is only safe to honor when true - see `ReflowOptions`).
     pub repaint_expected: bool,
-    /// Whether the backend authoritatively repaints with absolute positioning
-    /// on resize, so the terminal defers cursor placement to the shell (the
-    /// ConPTY backend - see `ReflowOptions::shell_owns_cursor_on_resize`).
-    pub shell_owns_cursor_on_resize: bool,
+    /// Whether the backend reflows on resize without repainting (bundled
+    /// OpenConsole 1.25 ConPTY). When true, rows already in scrollback stay in
+    /// scrollback (except an open tail continuing into the live grid), matching
+    /// Windows Terminal's `Terminal::UserResize` top rule, and trailing plain
+    /// blanks up to the cursor are preserved.
+    pub reflow_without_repaint: bool,
+    /// Pre-resize column width, used by the no-repaint top-row wrap adjustment
+    /// (`new_cols < old_cols`).
+    pub old_cols: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1211,40 +1216,47 @@ pub(in crate::core) fn resize_lazy_with_options(
     let new_rows = new_dims.rows;
     let new_width = new_dims.columns;
 
-    // ConPTY content-reflow suppression: on a backend whose shell authoritatively reflows + repaints the
-    // viewport on resize (ConPTY/conhost), a width change must NOT run our own
-    // competing rewrap of the live grid -- the two reflow engines disagree on
-    // soft-wrap boundaries and strand the input-line tail, compounding across
-    // repeated narrow<->wide cycles. Route the live grid through truncate/pad
-    // instead (mirroring the alt-screen non-reflow path) and let conhost's
-    // absolute repaint own the viewport next tick. The width-unchanged fast
-    // path already does no content rewrap, so this is gated on a width change.
-    if options.shell_owns_cursor_on_resize && !width_unchanged {
-        return resize_shell_owns_no_rewrap(sb, rows, new_dims, cursor, options);
-    }
-
-    // Pull trailing logical lines into the re-wrap subset: enough to fill the new
-    // window, always including the open tail (which continues into the live
-    // grid), and through any trailing blank run so trailing-blank collapse
-    // matches the eager oracle exactly.
+    // Pull trailing logical lines into the re-wrap subset.
+    //
+    // On a no-repaint reflow backend (bundled ConPTY), rows already in
+    // scrollback must STAY in scrollback so the live viewport stays aligned
+    // with ConPTY's viewport-only buffer (matching Windows Terminal's
+    // `Terminal::UserResize`): only pull a single `open` tail logical line on
+    // a width change so a soft-wrapped line straddling scrollback and `rows[0]`
+    // still rejoins.
+    //
+    // On a POSIX PTY (`reflow_without_repaint == false`), pull enough trailing
+    // logical lines to fill the new window (plus any trailing blank run) so
+    // scrollback flows back into the viewport on widen/grow as before.
     let mut pulled: Vec<LogicalLine> = Vec::new();
-    let mut pulled_rows = 0usize;
-    loop {
-        let need_more = pulled_rows < new_rows;
-        let extend_blank = pulled_rows >= new_rows && sb.lines.back().is_some_and(line_all_blank);
-        if !(need_more || extend_blank) {
-            break;
+    if options.reflow_without_repaint {
+        if !width_unchanged
+            && sb.lines.back().is_some_and(|line| line.open)
+            && let Some(line) = sb.lines.pop_back()
+        {
+            sb.retained_cells -= line.cells.len();
+            pulled.push(line);
         }
-        match sb.lines.pop_back() {
-            Some(line) => {
-                sb.retained_cells -= line.cells.len();
-                pulled_rows += count_projected_rows(&line, new_width, sb.ambiguous_wide);
-                pulled.push(line);
+    } else {
+        let mut pulled_rows = 0usize;
+        loop {
+            let need_more = pulled_rows < new_rows;
+            let extend_blank =
+                pulled_rows >= new_rows && sb.lines.back().is_some_and(line_all_blank);
+            if !(need_more || extend_blank) {
+                break;
             }
-            None => break,
+            match sb.lines.pop_back() {
+                Some(line) => {
+                    sb.retained_cells -= line.cells.len();
+                    pulled_rows += count_projected_rows(&line, new_width, sb.ambiguous_wide);
+                    pulled.push(line);
+                }
+                None => break,
+            }
         }
+        pulled.reverse();
     }
-    pulled.reverse();
 
     // Build the subset fed to the (unchanged) reflow primitive.
     let mut subset: Vec<Line> = Vec::new();
@@ -1294,7 +1306,7 @@ pub(in crate::core) fn resize_lazy_with_options(
             &mut subset,
             new_dims,
             cursor_in,
-            options.shell_owns_cursor_on_resize,
+            options.reflow_without_repaint,
         );
         ResizeResult {
             cursor,
@@ -1315,12 +1327,9 @@ pub(in crate::core) fn resize_lazy_with_options(
                 cursor_pending_wrap: options.cursor_pending_wrap,
                 collapse_prompt_start_row,
                 repaint_expected: options.repaint_expected,
-                shell_owns_cursor_on_resize: options.shell_owns_cursor_on_resize,
-                // The reflow sees `cursor_in.row = cursor_prefix + cursor.row`, a
-                // combined-buffer row. When cursor placement is deferred to the
-                // shell, the `None` arm subtracts this to recover the incoming
-                // visible row instead of clamping the combined offset.
-                combined_cursor_prefix: cursor_prefix,
+                preserve_cursor_trailing_space: options.reflow_without_repaint,
+                old_viewport_top_row: options.reflow_without_repaint.then_some(cursor_prefix),
+                old_cols: options.old_cols,
                 ambiguous_wide: sb.ambiguous_wide,
             },
         );
@@ -1339,65 +1348,6 @@ pub(in crate::core) fn resize_lazy_with_options(
     }
     sb.invalidate();
     result
-}
-
-/// Live-grid truncate/pad path for the `shell_owns_cursor_on_resize`
-/// backend (ConPTY/conhost) on a width change.
-///
-/// conhost reflows its own screen buffer and re-emits an absolute repaint of the
-/// visible viewport on every `ResizePseudoConsole`. OdyTTY must therefore NOT
-/// run its own competing rewrap on the live grid: the two engines disagree on
-/// where soft-wrap boundaries fall for the active input line, stranding the tail
-/// at a stale wrap column, and because each subsequent resize re-derives logical
-/// lines from the now-inconsistent rows the error ACCUMULATES across repeated
-/// narrow<->wide cycles. This mirrors the alternate-screen non-reflow posture
-/// (`reflow::resize_buffer_rows`, rationale "apps repaint"): the live grid is
-/// truncate/padded to the new width with no rejoin/rewrap, and conhost's
-/// absolute repaint redraws the viewport on the next pump tick.
-///
-/// Decision (a) (settled by `shell_owns_resize_preserves_scrollback_projection`,
-/// option (b) rejected): scrollback is left untouched here. It is stored as
-/// width-independent logical lines and re-projected to the new width on access,
-/// so history stays readable without a competing rewrap. We deliberately do NOT
-/// pull trailing scrollback into the viewport the way the normal lazy path does
-/// -- conhost owns the viewport, so pulling + rewrapping it would re-introduce
-/// the exact fight this path exists to avoid. Rows that overflow the new (taller
-/// -> shorter) window scroll into scrollback, since conhost does not resend it.
-///
-/// On a row shrink, plain empty rows at the bottom drop first (never the cursor
-/// row or any row above it, and styled blank cells count as content); only the
-/// remaining top overflow moves into scrollback, and the cursor stays on the
-/// same content row, sharing the rule in [`resize_keep_width_with_options`].
-fn resize_shell_owns_no_rewrap(
-    sb: &mut Scrollback,
-    rows: &mut Vec<Line>,
-    new_dims: Dimensions,
-    cursor: Position,
-    options: ResizeOptions,
-) -> ResizeResult {
-    let new_width = new_dims.columns;
-
-    // Truncate/pad each live row to the new width (no rejoin/rewrap).
-    for row in rows.iter_mut() {
-        row.resize(new_width, Cell::blank());
-    }
-    // Share `resize_keep_width_with_options` over an empty incoming scrollback
-    // so history is not pulled into the conhost-owned viewport: trailing plain
-    // empty rows drop first, remaining top overflow moves to scrollback, and
-    // the cursor shifts with its content row.
-    let mut overflow: Vec<Line> = Vec::new();
-    let cursor = resize_keep_width_with_options(&mut overflow, rows, new_dims, cursor, true);
-    for row in overflow {
-        sb.push_row(row);
-    }
-    // Force scrollback to re-project at the new width on next access.
-    sb.invalidate();
-
-    ResizeResult {
-        cursor,
-        pending_wrap: options.cursor_pending_wrap && cursor.column == new_width - 1,
-        collapsed_prompt_start_row: None,
-    }
 }
 
 /// Rebuild logical lines from physical rows (the inverse of [`project_logical`]).

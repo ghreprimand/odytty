@@ -644,339 +644,8 @@ fn open_line_after_closed_history_is_bounded_without_a_terminator() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// A shell-owned resize keeps the incoming visible cursor position despite
-// retained history and width changes. These fixtures use nonempty history and
-// non-bottom cursors through `resize_lazy_with_options`, the only place the
-// combined-buffer cursor row (`cursor_prefix + cursor.row`) is built, so
-// visible and combined coordinates differ.
-// ---------------------------------------------------------------------------
-
-/// Basic drift: with pulled scrollback (`cursor_prefix > 0`), a width
-/// change, and a non-bottom cursor, the shell-owns resize must keep the cursor
-/// at its incoming visible row (0), not the combined row (5) clamped to the
-/// bottom row (4).
 #[test]
-fn shell_owns_resize_with_pulled_scrollback_keeps_incoming_visible_row() {
-    // Five short hard-terminated scrollback lines (one physical row each at the
-    // new width), so the lazy pull prepends five prefix rows -> cursor_prefix=5.
-    let scrollback = vec![
-        content("s0"),
-        content("s1"),
-        content("s2"),
-        content("s3"),
-        content("s4"),
-    ];
-    // Live grid (width 8, height 5): content on the top row, cursor parked there
-    // (non-bottom), the rest blank.
-    let mut visible = vec![content("top"), blank(), blank(), blank(), blank()];
-    let cursor = Position { row: 0, column: 1 };
-
-    let mut sb = Scrollback::from_physical(&scrollback);
-    let result = resize_lazy_with_options(
-        &mut sb,
-        &mut visible,
-        Dimensions::new(6, 5), // width CHANGE (8 -> 6) forces the reflow path
-        cursor,
-        false, // width_unchanged = false
-        ResizeOptions {
-            shell_owns_cursor_on_resize: true,
-            ..ResizeOptions::default()
-        },
-    );
-
-    // The shell owns placement: keep the incoming visible row (0), clamped to
-    // the new dims, not the combined row (5) clamped to the bottom (4).
-    assert_eq!(
-        result.cursor,
-        Position { row: 0, column: 1 },
-        "shell-owns resize drifted the cursor off its incoming visible row"
-    );
-}
-
-/// Decision gate: a width SHRINK where the content ABOVE the cursor rewraps
-/// into MORE physical rows, so the post-rewrap `visible_start` (6) diverges from
-/// `cursor_prefix` (1). Subtracting `cursor_prefix` keeps the incoming visible
-/// row (1); subtracting `visible_start` would give row 0 and subtracting
-/// nothing row 2, so this case pins the prefix subtraction.
-#[test]
-fn shell_owns_resize_shrink_rewrap_above_cursor_pins_cursor_prefix_fix() {
-    // One long hard-terminated scrollback line of 100 'x' (5 physical rows at
-    // width 20), which rewraps to 10 rows at the new width 10 - i.e. content
-    // above the cursor expands, pushing visible_start past cursor_prefix.
-    let long: Vec<Line> = {
-        let mut rows = Vec::new();
-        for r in 0..5 {
-            let cells: Vec<Cell> = (0..20).map(|_| Cell::new('x', Attrs::default())).collect();
-            // First four rows soft-wrap into the next; the fifth ends the line.
-            rows.push(if r < 4 {
-                Line::wrapped(cells)
-            } else {
-                Line::unwrapped(cells)
-            });
-        }
-        rows
-    };
-    // Live grid (width 20, height 6): two content rows then blanks; cursor on the
-    // second content row (visible row 1, non-bottom).
-    let mut visible = vec![
-        content_w("AAAA", 20),
-        content_w("BBBB", 20),
-        blank_row(20),
-        blank_row(20),
-        blank_row(20),
-        blank_row(20),
-    ];
-    let cursor = Position { row: 1, column: 2 };
-
-    let mut sb = Scrollback::from_physical(&long);
-    let result = resize_lazy_with_options(
-        &mut sb,
-        &mut visible,
-        Dimensions::new(10, 6), // width SHRINK 20 -> 10: the long line rewraps up
-        cursor,
-        false,
-        ResizeOptions {
-            shell_owns_cursor_on_resize: true,
-            ..ResizeOptions::default()
-        },
-    );
-
-    // Correct = incoming visible row (1), proving candidate (b): subtract the
-    // true cursor_prefix, NOT visible_start (which would give row 0 here).
-    assert_eq!(
-        result.cursor,
-        Position { row: 1, column: 2 },
-        "shrink-rewrap shell-owns resize must keep the incoming visible row (cursor_prefix fix)"
-    );
-}
-
-/// ConPTY no-rewrap binding test: on a `shell_owns_cursor_on_resize` backend (ConPTY),
-/// conhost authoritatively reflows and absolutely repaints the visible viewport
-/// on every resize. Running OdyTTY's own competing rewrap on the live grid
-/// strands the input-line tail at a stale wrap column, and the error
-/// ACCUMULATES across repeated narrow<->wide cycles. The fix mirrors the
-/// alt-screen non-reflow posture: on a width change with shell_owns=true, the
-/// live grid is truncate/padded (NOT rejoined+rewrapped) and conhost's repaint
-/// owns the viewport next tick.
-///
-/// This asserts the live grid took the truncate/pad path, NOT the rewrap path:
-/// the tail "GHIJ" stays on its own row instead of being redistributed, and the
-/// result is byte-identical to a plain truncate/pad of the original. Pre-fix the
-/// rewrap rejoins "0123456789ABCDEFGHIJ" and re-wraps it to width 6, moving
-/// "CDEFGH" onto row 2 -> RED.
-#[test]
-fn shell_owns_resize_does_not_rewrap_live_input_line() {
-    // A 20-char input line soft-wrapped across 3 rows at width 8, plus a blank
-    // tail row; cursor parked in the tail (row 2), as PSReadLine would leave it.
-    let original = || {
-        vec![
-            Line::wrapped(
-                "01234567"
-                    .chars()
-                    .map(|c| Cell::new(c, Attrs::default()))
-                    .collect(),
-            ),
-            Line::wrapped(
-                "89ABCDEF"
-                    .chars()
-                    .map(|c| Cell::new(c, Attrs::default()))
-                    .collect(),
-            ),
-            content_w("GHIJ", 8),
-            blank_row(8),
-        ]
-    };
-    let cursor = Position { row: 2, column: 3 };
-
-    // Truncate/pad oracle: each original row independently resized to width 6,
-    // with NO rejoin/rewrap (exactly what the alt-screen `resize_buffer_rows`
-    // primitive does, and what the fix routes the live grid through).
-    let truncate_pad = |rows: &mut Vec<Line>, width: usize| {
-        for row in rows.iter_mut() {
-            row.resize(width, Cell::blank());
-        }
-    };
-
-    // Single width change (8 -> 6) is enough to separate truncate/pad from rewrap.
-    let mut visible = original();
-    let mut sb = Scrollback::from_physical(&[]);
-    resize_lazy_with_options(
-        &mut sb,
-        &mut visible,
-        Dimensions::new(6, 4),
-        cursor,
-        false, // width CHANGE forces the reflow decision
-        ResizeOptions {
-            shell_owns_cursor_on_resize: true,
-            ..ResizeOptions::default()
-        },
-    );
-
-    let mut expected = original();
-    truncate_pad(&mut expected, 6);
-    assert_eq!(
-        visible, expected,
-        "shell-owns width change must truncate/pad the live grid, not rewrap it"
-    );
-    // The tail stays put on row 2 ("GHIJ"), proving it was not stranded onto a
-    // rewrapped row ("CDEFGH" is what the competing rewrap would place here).
-    let row2: String = visible[2].cells.iter().map(|c| c.ch).collect();
-    assert!(
-        row2.starts_with("GHIJ"),
-        "input-line tail stranded by a competing rewrap: row2 = {row2:?}"
-    );
-
-    // Accumulation signature: drag narrow<->wide repeatedly. Truncate/pad is
-    // idempotent at a fixed width (it converges), so after many cycles the grid
-    // at width 6 still equals the single truncate/pad - no compounding drift.
-    let mut grid = original();
-    let mut sb2 = Scrollback::from_physical(&[]);
-    let mut width = 8usize;
-    for _ in 0..3 {
-        let next = if width == 8 { 6 } else { 8 };
-        resize_lazy_with_options(
-            &mut sb2,
-            &mut grid,
-            Dimensions::new(next, 4),
-            cursor,
-            false,
-            ResizeOptions {
-                shell_owns_cursor_on_resize: true,
-                ..ResizeOptions::default()
-            },
-        );
-        width = next;
-    }
-    // End on width 6.
-    if width != 6 {
-        resize_lazy_with_options(
-            &mut sb2,
-            &mut grid,
-            Dimensions::new(6, 4),
-            cursor,
-            false,
-            ResizeOptions {
-                shell_owns_cursor_on_resize: true,
-                ..ResizeOptions::default()
-            },
-        );
-    }
-    let row2_cycled: String = grid[2].cells.iter().map(|c| c.ch).collect();
-    assert!(
-        row2_cycled.starts_with("GHIJ"),
-        "tail accumulated corruption across narrow<->wide cycles: row2 = {row2_cycled:?}"
-    );
-}
-
-/// Guard: with shell_owns=false (POSIX PTY / Linux + macOS), the live grid
-/// MUST still be rejoined and rewrapped to the new width exactly as before. This
-/// proves the no-rewrap gate is conditioned on the flag and that the unix
-/// backend's behavior stays byte-identical. Pre- and post-fix this stays GREEN;
-/// reverting the production gate must NOT make it fail.
-#[test]
-fn non_shell_owns_resize_still_rewraps() {
-    let mut visible = vec![
-        Line::wrapped(
-            "01234567"
-                .chars()
-                .map(|c| Cell::new(c, Attrs::default()))
-                .collect(),
-        ),
-        Line::wrapped(
-            "89ABCDEF"
-                .chars()
-                .map(|c| Cell::new(c, Attrs::default()))
-                .collect(),
-        ),
-        content_w("GHIJ", 8),
-        blank_row(8),
-    ];
-    let cursor = Position { row: 2, column: 3 };
-
-    let mut sb = Scrollback::from_physical(&[]);
-    resize_lazy_with_options(
-        &mut sb,
-        &mut visible,
-        Dimensions::new(6, 4),
-        cursor,
-        false,
-        ResizeOptions {
-            shell_owns_cursor_on_resize: false, // POSIX PTY: still rewraps
-            ..ResizeOptions::default()
-        },
-    );
-
-    // Rewrap rejoins "0123456789ABCDEFGHIJ" and re-wraps at width 6, so row 1 is
-    // "6789AB" (redistributed) -- NOT the truncate "89ABCD".
-    let row1: String = visible[1].cells.iter().map(|c| c.ch).collect();
-    assert_eq!(
-        row1, "6789AB",
-        "non-shell-owns resize must still rewrap the live grid (Linux/macOS path)"
-    );
-}
-
-/// Decision gate (scrollback projection, option (a) over (b)): on a shell_owns width
-/// change, scrollback above the viewport must STILL project to the new width
-/// (history readability) even though the live grid no longer rewraps. Scrollback
-/// is held as width-independent logical lines and projected on access, so a
-/// long line projects to MORE rows at a narrower width -- proving it re-adapts
-/// rather than being frozen or passed through (the rejected option (b)).
-#[test]
-fn shell_owns_resize_preserves_scrollback_projection() {
-    // One 24-char logical line in scrollback: 3 rows at width 8.
-    let long: Vec<Line> = vec![
-        Line::wrapped(
-            "01234567"
-                .chars()
-                .map(|c| Cell::new(c, Attrs::default()))
-                .collect(),
-        ),
-        Line::wrapped(
-            "89ABCDEF"
-                .chars()
-                .map(|c| Cell::new(c, Attrs::default()))
-                .collect(),
-        ),
-        content_w("GHIJKLMN", 8),
-    ];
-    let mut sb = Scrollback::from_physical(&long);
-    let mut visible = vec![content_w("live", 8), blank_row(8)];
-    let cursor = Position { row: 0, column: 0 };
-
-    resize_lazy_with_options(
-        &mut sb,
-        &mut visible,
-        Dimensions::new(6, 2),
-        cursor,
-        false,
-        ResizeOptions {
-            shell_owns_cursor_on_resize: true,
-            ..ResizeOptions::default()
-        },
-    );
-
-    // Project the remaining scrollback at the NEW width: the 24-char line now
-    // needs 4 rows (ceil(24/6)) instead of 3, and every row is exactly 6 wide.
-    let projected = sb.physical(6);
-    let joined: String = projected
-        .iter()
-        .flat_map(|r| r.cells.iter())
-        .map(|c| c.ch)
-        .filter(|c| *c != ' ')
-        .collect();
-    assert!(
-        joined.contains("0123456789ABCDEFGHIJKLMN"),
-        "scrollback content lost: {joined:?}"
-    );
-    assert!(
-        projected.iter().all(|r| r.cells.len() == 6),
-        "scrollback did not re-project to the new width (decision a violated)"
-    );
-}
-
-#[test]
-fn shell_owns_resize_shrink_drops_empty_bottom_rows_before_scrolling_top() {
+fn reflow_without_repaint_shrink_drops_empty_bottom_rows_before_scrolling_top() {
     let mut sb = Scrollback::new();
     let mut visible: Vec<Line> = (0..15)
         .map(|i| content_w(&format!("line-{i:02}"), 134))
@@ -991,7 +660,7 @@ fn shell_owns_resize_shrink_drops_empty_bottom_rows_before_scrolling_top() {
         cursor,
         false,
         ResizeOptions {
-            shell_owns_cursor_on_resize: true,
+            reflow_without_repaint: true,
             ..ResizeOptions::default()
         },
     );
@@ -1009,7 +678,7 @@ fn shell_owns_resize_shrink_drops_empty_bottom_rows_before_scrolling_top() {
 }
 
 #[test]
-fn shell_owns_resize_shrink_overflow_with_content_below_cursor_keeps_cursor_on_content() {
+fn reflow_without_repaint_shrink_overflow_with_content_below_cursor_keeps_cursor_on_content() {
     let mut sb = Scrollback::new();
     let mut visible: Vec<Line> = (0..41)
         .map(|i| content_w(&format!("row-{i:02}"), 134))
@@ -1029,7 +698,7 @@ fn shell_owns_resize_shrink_overflow_with_content_below_cursor_keeps_cursor_on_c
         cursor,
         false,
         ResizeOptions {
-            shell_owns_cursor_on_resize: true,
+            reflow_without_repaint: true,
             ..ResizeOptions::default()
         },
     );
@@ -1057,6 +726,137 @@ fn shell_owns_resize_shrink_overflow_with_content_below_cursor_keeps_cursor_on_c
         visible[39].cells[0].attrs.background,
         super::Color::Indexed(2)
     );
+}
+
+#[test]
+fn windows_resize_90_col_line_narrow_and_widen_roundtrip() {
+    let mut term = Terminal::new(134, 45);
+    term.set_reflow_without_repaint(true);
+    let long_line = format!("START_{}_END", "x".repeat(80));
+    assert_eq!(long_line.len(), 90);
+    term.advance(format!("{long_line}\r\nPS> ").as_bytes());
+    assert_eq!(term.screen().cursor(), Position { row: 1, column: 4 });
+
+    // Narrow 134x45 -> 72x40: the 90-char line must wrap onto rows 0 and 1
+    // (72 + 18 chars) with nothing truncated, and the prompt + cursor move to
+    // row 2, column 4 (keeping the trailing space before the cursor).
+    term.resize(72, 40);
+    let row_text = |term: &Terminal, r: usize| -> String {
+        (0..term.screen().dimensions().columns)
+            .filter_map(|c| term.screen().cell(r, c).map(|cell| cell.ch))
+            .collect::<String>()
+            .trim_end()
+            .to_owned()
+    };
+    assert_eq!(row_text(&term, 0), &long_line[..72]);
+    assert_eq!(row_text(&term, 1), &long_line[72..]);
+    assert_eq!(row_text(&term, 2), "PS>");
+    assert_eq!(term.screen().cursor(), Position { row: 2, column: 4 });
+
+    // Widen 72x40 -> 134x45: the wrapped rows must rejoin into the original
+    // 90-char line on row 0, and the prompt + cursor return to row 1, column 4.
+    term.resize(134, 45);
+    assert_eq!(row_text(&term, 0), long_line);
+    assert_eq!(row_text(&term, 1), "PS>");
+    assert_eq!(term.screen().cursor(), Position { row: 1, column: 4 });
+}
+
+#[test]
+fn windows_full_screen_narrow_widen_and_height_grow_keeps_scrollback_out_of_viewport() {
+    let mut term = Terminal::new(134, 45);
+    term.set_reflow_without_repaint(true);
+    let row_text = |term: &Terminal, r: usize| -> String {
+        (0..term.screen().dimensions().columns)
+            .filter_map(|c| term.screen().cell(r, c).map(|cell| cell.ch))
+            .collect::<String>()
+            .trim_end()
+            .to_owned()
+    };
+
+    // Fill the screen and scroll 15 lines into scrollback: 58 numbered lines,
+    // one 90-column line, and a prompt with typed text on the bottom row.
+    for i in 1..=58 {
+        term.advance(format!("L{i:02}\r\n").as_bytes());
+    }
+    let long_line = format!("LONG_{}_END", "a".repeat(81));
+    assert_eq!(long_line.len(), 90);
+    term.advance(format!("{long_line}\r\n> typed").as_bytes());
+    assert_eq!(term.screen().cursor(), Position { row: 44, column: 7 });
+    assert_eq!(row_text(&term, 0), "L16");
+    assert_eq!(term.screen().scrollback_len(), 15);
+
+    // Narrow 134x45 -> 72x40: long_line wraps to 2 rows, so 46 rows compete for
+    // 40 visible rows -> 6 top rows (L16..=L21) leave into scrollback (total 21).
+    term.resize(72, 40);
+    assert_eq!(term.screen().scrollback_len(), 21);
+    assert_eq!(row_text(&term, 0), "L22");
+    assert_eq!(term.screen().cursor(), Position { row: 39, column: 7 });
+
+    // Widen 72x40 -> 134x45: ConPTY already forgot L16..=L21, so rows in
+    // scrollback must STAY in scrollback. The 39 remaining rows sit at the top
+    // with 6 blank rows below; cursor sits on row 38 (not pulled down to 44).
+    term.resize(134, 45);
+    assert_eq!(term.screen().scrollback_len(), 21);
+    assert_eq!(row_text(&term, 0), "L22");
+    assert_eq!(row_text(&term, 37), long_line);
+    assert_eq!(row_text(&term, 38), "> typed");
+    assert_eq!(row_text(&term, 39), "");
+    assert_eq!(term.screen().cursor(), Position { row: 38, column: 7 });
+
+    // Height-only regrow 134x45 -> 134x50 (width unchanged): scrollback must
+    // still stay in scrollback; top row stays L22 and cursor stays on row 38.
+    term.resize(134, 50);
+    assert_eq!(term.screen().scrollback_len(), 21);
+    assert_eq!(row_text(&term, 0), "L22");
+    assert_eq!(row_text(&term, 38), "> typed");
+    assert_eq!(term.screen().cursor(), Position { row: 38, column: 7 });
+}
+
+#[test]
+fn windows_alt_screen_defers_primary_reflow_until_leave() {
+    let mut term = Terminal::new(80, 10);
+    term.set_reflow_without_repaint(true);
+    let row_text = |term: &Terminal, r: usize| -> String {
+        (0..term.screen().dimensions().columns)
+            .filter_map(|c| term.screen().cell(r, c).map(|cell| cell.ch))
+            .collect::<String>()
+            .trim_end()
+            .to_owned()
+    };
+
+    for i in 1..=9 {
+        term.advance(format!("P{i:02}\r\n").as_bytes());
+    }
+    term.advance(b"> prompt");
+    assert_eq!(term.screen().scrollback_len(), 0);
+    assert_eq!(row_text(&term, 0), "P01");
+    assert_eq!(term.screen().cursor(), Position { row: 9, column: 8 });
+
+    // Enter alt screen, narrow (which would push primary rows into scrollback
+    // if applied immediately), widen back to original size, then leave.
+    term.advance(b"\x1b[?1049h");
+    term.resize(40, 5);
+    term.resize(80, 10);
+    term.advance(b"\x1b[?1049l");
+
+    assert_eq!(
+        term.screen().scrollback_len(),
+        0,
+        "intermediate resize while in alt screen must not scroll primary rows off"
+    );
+    assert_eq!(row_text(&term, 0), "P01");
+    assert_eq!(row_text(&term, 9), "> prompt");
+    assert_eq!(term.screen().cursor(), Position { row: 9, column: 8 });
+
+    // Leaving at a different final size applies that single resize once.
+    term.advance(b"\x1b[?1049h");
+    term.resize(40, 6);
+    term.advance(b"\x1b[?1049l");
+    assert_eq!(term.screen().dimensions(), Dimensions::new(40, 6));
+    assert_eq!(term.screen().scrollback_len(), 4);
+    assert_eq!(row_text(&term, 0), "P05");
+    assert_eq!(row_text(&term, 5), "> prompt");
+    assert_eq!(term.screen().cursor(), Position { row: 5, column: 8 });
 }
 
 #[test]

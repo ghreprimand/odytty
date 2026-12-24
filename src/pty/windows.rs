@@ -605,14 +605,15 @@ impl PtySession {
             .is_some_and(|held| held.fallback().is_some())
     }
 
-    /// Whether the shell on this backend authoritatively repaints with ABSOLUTE
-    /// cursor positioning on every resize. True for ConPTY: `ResizePseudoConsole`
-    /// makes conhost reflow its own screen buffer and re-emit an absolute `CUP`
-    /// on every resize, independent of the foreground app. So OdyTTY must NOT
-    /// translate the cursor itself - doing so fights conhost's repaint and
-    /// flings the cursor rows away from where PSReadLine places it. The terminal
-    /// defers cursor placement to the shell when this is true.
-    pub fn shell_repaints_on_resize(&self) -> bool {
+    /// Whether this backend reflows on resize without repainting. True for the
+    /// bundled OpenConsole 1.25 ConPTY runtime: `ResizePseudoConsole` reflows
+    /// ConPTY's own `TextBuffer` (`ResizeWithReflow` / `TextBuffer::Reflow`),
+    /// marks its cached cursor position dirty for `CSI 6 n` queries, and posts
+    /// `WINDOW_BUFFER_SIZE_EVENT` without repainting the viewport. OdyTTY
+    /// therefore reflows the grid and cursor directly, without the POSIX
+    /// `SIGWINCH` prompt-collapse or physical-line-override heuristics, and
+    /// preserves trailing spaces up to the cursor.
+    pub fn reflows_without_repaint(&self) -> bool {
         true
     }
 

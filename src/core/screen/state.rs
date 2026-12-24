@@ -16,7 +16,7 @@ impl Screen {
             cluster_owner: None,
             output_since_last_resize: false,
             ambiguous_wide: false,
-            shell_owns_cursor_on_resize: false,
+            reflow_without_repaint: false,
             saved_cursor: None,
             primary_screen: None,
             scroll_region: None,
@@ -114,23 +114,20 @@ impl Screen {
         self.cell_metrics = CellMetrics::new(width_px, height_px);
     }
 
-    /// Set whether the backend's shell owns cursor placement on resize (it
-    /// repaints with absolute positioning, e.g. ConPTY/conhost). When true, the
-    /// resize reflow keeps the incoming cursor clamped to the new dims and lets
-    /// the shell's repaint own placement, instead of translating the cursor (the
-    /// `preserve_cursor_physical_line` override + content map). Wired once from
-    /// the PTY backend capability when the native layer creates a local session.
-    pub fn set_shell_owns_cursor_on_resize(&mut self, value: bool) {
-        self.shell_owns_cursor_on_resize = value;
+    /// Set whether the backend reflows on resize without repainting (bundled
+    /// OpenConsole 1.25 ConPTY). When true, resize reflows logical lines and
+    /// maps the cursor accurately without the POSIX SIGWINCH relative-repaint
+    /// heuristics (`preserve_cursor_physical_line` and prompt collapse), and
+    /// keeps trailing spaces up to the cursor. Wired once from the PTY backend
+    /// capability when the native layer creates a local session.
+    pub fn set_reflow_without_repaint(&mut self, value: bool) {
+        self.reflow_without_repaint = value;
     }
 
-    /// Whether the backend's shell owns cursor placement on resize.
-    /// See [`Self::set_shell_owns_cursor_on_resize`]. Test-only: production code
-    /// only ever sets this (from the backend capability); the getter exists to
-    /// tie the flag to real resize behavior in the cross-platform guard tests.
-    #[cfg(test)]
-    pub(crate) fn shell_owns_cursor_on_resize(&self) -> bool {
-        self.shell_owns_cursor_on_resize
+    /// Whether the backend reflows on resize without repainting.
+    /// See [`Self::set_reflow_without_repaint`].
+    pub(crate) fn reflow_without_repaint(&self) -> bool {
+        self.reflow_without_repaint
     }
 
     /// Current cell pixel metrics. See [`Self::set_cell_metrics`].
@@ -550,16 +547,17 @@ impl Screen {
             cursor_pending_wrap: false,
             collapse_prompt_start_row: None,
             repaint_expected: false,
-            shell_owns_cursor_on_resize: false,
+            reflow_without_repaint: false,
+            old_cols: self.dimensions.columns,
         };
         if let Some(primary) = self.primary_screen.as_mut() {
-            let columns = self.dimensions.columns;
             primary.scrollback.set_ambiguous_wide(wide);
             let pending = primary.pending_wrap;
-            let dims = Dimensions::new(columns, primary.rows.len());
+            let dims = primary.dimensions;
             let cursor = primary.cursor;
             let mut options = options;
             options.cursor_pending_wrap = pending;
+            options.old_cols = dims.columns;
             let result = super::resize_lazy_with_options(
                 &mut primary.scrollback,
                 &mut primary.rows,

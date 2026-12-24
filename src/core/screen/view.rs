@@ -148,9 +148,16 @@ impl Screen {
             self.cursor.row = self.cursor.row.min(dimensions.rows - 1);
             self.cursor.column = self.cursor.column.min(dimensions.columns - 1);
 
-            if let Some(mut primary) = self.primary_screen.take() {
+            if !self.reflow_without_repaint
+                && let Some(mut primary) = self.primary_screen.take()
+            {
                 // The stored primary shares the (old) width, so the same
-                // width-unchanged decision applies.
+                // width-unchanged decision applies. On a no-repaint ConPTY
+                // backend, defer the primary reflow until leaving the alternate
+                // screen so intermediate resizes do not push primary rows into
+                // scrollback that ConPTY never saw (matching OpenConsole's
+                // deferred main-buffer resize and Windows Terminal's
+                // `_deferredResize`).
                 let result = resize_lazy_with_options(
                     &mut primary.scrollback,
                     &mut primary.rows,
@@ -161,17 +168,12 @@ impl Screen {
                         preserve_cursor_physical_line: false,
                         cursor_pending_wrap: primary.pending_wrap,
                         collapse_prompt_start_row: None,
-                        // The override never fires for the stored primary
-                        // (preserve_cursor_physical_line is false here), so the
-                        // discriminator is inert; pass false.
                         repaint_expected: false,
-                        // Defer cursor placement to the shell on a backend that
-                        // repaints absolutely (ConPTY). preserve is already
-                        // false here, so this just keeps the stored-primary
-                        // cursor at its incoming position clamped to new dims.
-                        shell_owns_cursor_on_resize: self.shell_owns_cursor_on_resize,
+                        reflow_without_repaint: false,
+                        old_cols: primary.dimensions.columns,
                     },
                 );
+                primary.dimensions = dimensions;
                 primary.cursor = result.cursor;
                 primary.pending_wrap = result.pending_wrap;
                 if rows_changed {
@@ -181,14 +183,18 @@ impl Screen {
             }
         } else {
             let old_scrollback_rows = self.scrollback.physical_len(self.dimensions.columns);
-            let collapse_prompt_start_row = active_prompt_start_visible_row(
-                self.active_prompt_start,
-                old_scrollback_rows,
-                self.cursor.row,
-                self.rows.len(),
-                width_unchanged,
-                self.scrollback.trim_epoch(),
-            );
+            let collapse_prompt_start_row = if self.reflow_without_repaint {
+                None
+            } else {
+                active_prompt_start_visible_row(
+                    self.active_prompt_start,
+                    old_scrollback_rows,
+                    self.cursor.row,
+                    self.rows.len(),
+                    width_unchanged,
+                    self.scrollback.trim_epoch(),
+                )
+            };
             // Lazy resize: re-wrap only the bottom of the buffer needed for the
             // new window; deep history stays logical and is projected on access.
             // The width-unchanged path uses the O(rows) keep-width fast path
@@ -200,11 +206,12 @@ impl Screen {
                 self.cursor,
                 width_unchanged,
                 ResizeOptions {
-                    preserve_cursor_physical_line: !width_unchanged,
+                    preserve_cursor_physical_line: !width_unchanged && !self.reflow_without_repaint,
                     cursor_pending_wrap: self.pending_wrap,
                     collapse_prompt_start_row,
                     repaint_expected: self.output_since_last_resize,
-                    shell_owns_cursor_on_resize: self.shell_owns_cursor_on_resize,
+                    reflow_without_repaint: self.reflow_without_repaint,
+                    old_cols: self.dimensions.columns,
                 },
             );
             self.cursor = result.cursor;
@@ -261,7 +268,7 @@ impl Screen {
             width_unchanged,
             output_since_last_resize: trace_output_since_last_resize,
             alt_screen_active: trace_alt_screen_active,
-            shell_owns_cursor_on_resize: self.shell_owns_cursor_on_resize,
+            reflow_without_repaint: self.reflow_without_repaint,
             cursor_in_row: trace_cursor_in.row,
             cursor_in_col: trace_cursor_in.column,
             pending_wrap_in: trace_pending_in,
@@ -507,7 +514,7 @@ impl Screen {
     /// freshly built screen, so a restore never silently reverts it.
     fn carry_host_configuration_from(&mut self, host: &Screen) {
         self.cell_metrics = host.cell_metrics;
-        self.shell_owns_cursor_on_resize = host.shell_owns_cursor_on_resize;
+        self.reflow_without_repaint = host.reflow_without_repaint;
         self.default_cursor_style = host.default_cursor_style;
         self.default_cursor_blink = host.default_cursor_blink;
         self.base_colors = host.base_colors.clone();

@@ -47,15 +47,14 @@ use std::time::{Duration, Instant};
 ///   * [`WorkspaceSet::insert_local_session_with`] - the split / new-tab path.
 ///   * [`crate::native::run_native`] - the startup pane (hand-built in `run_native`).
 ///
-/// Currently propagates one capability: whether the backend's shell repaints
-/// the cursor with absolute positioning on resize (ConPTY/Windows = true), so
-/// the terminal defers resize cursor placement to the shell instead of
-/// translating it. On a POSIX PTY this is false (= the model default), which is
-/// why a missing call is invisible on Linux/macOS and only Windows exposes a
-/// drift - keep this funnel the single source of truth and guard it on Windows
-/// CI via the setter/getter/behavior tie + the per-path pane tests.
+/// Currently propagates one capability: whether the backend reflows on resize
+/// without repainting (bundled ConPTY on Windows = true; POSIX PTY = false).
+/// On a POSIX PTY this is false (= the model default), which is why a missing
+/// call is invisible on Linux/macOS and only Windows exposes a drift - keep
+/// this funnel the single source of truth and guard it on Windows CI via the
+/// setter/getter/behavior tie + the per-path pane tests.
 pub(in crate::native) fn apply_local_backend_caps(model: &mut Terminal, session: &PtySession) {
-    model.set_shell_owns_cursor_on_resize(session.shell_repaints_on_resize());
+    model.set_reflow_without_repaint(session.reflows_without_repaint());
 }
 
 pub(in crate::native) fn seed_initial_working_directory(model: &mut Terminal, cwd: Option<&Path>) {
@@ -835,7 +834,13 @@ impl WorkspaceSet {
                     // cells + cursor byte-identical. Cell *pixel* metrics are
                     // still applied unconditionally - they never reflow columns.
                     let current = terminal.screen().dimensions();
-                    if current.columns != cols || current.rows != rows {
+                    // On a no-repaint ConPTY backend, rows scrolled off during
+                    // a narrow intermediate size stay in scrollback; deferring
+                    // model reflow until drag release keeps the model and
+                    // ConPTY on the exact same sequence of sizes.
+                    let defer_drag_reflow =
+                        pty_policy == PtyResizePolicy::Never && terminal.reflow_without_repaint();
+                    if !defer_drag_reflow && (current.columns != cols || current.rows != rows) {
                         terminal.resize(cols, rows);
                         dimensions_changed = true;
                     }
