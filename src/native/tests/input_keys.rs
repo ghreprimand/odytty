@@ -1429,7 +1429,7 @@ fn windows_vk_packet_text_reaches_ordinary_and_win32_input_encoders() {
         Some("Z"),
     );
     let expected_app_win32 = if cfg!(windows) {
-        "\x1b[0;0;65;1;0;1_\x1b[0;0;9;1;0;1_\x1b[0;0;13;1;0;1_"
+        "\x1b[0;0;65;1;0;1_\x1b[0;0;65;0;0;1_\x1b[0;0;9;1;0;1_\x1b[0;0;9;0;0;1_\x1b[0;0;13;1;0;1_\x1b[0;0;13;0;0;1_"
     } else {
         "A\t\r"
     };
@@ -1441,7 +1441,8 @@ fn windows_vk_packet_text_reaches_ordinary_and_win32_input_encoders() {
 
     // Direct win32-input encoder check runs on every OS (including Linux):
     // promoted VK_PACKET character with PhysicalKey::Unidentified emits
-    // zero-VK/zero-scancode Win32 records; release and unidentified stay empty.
+    // paired down+up zero-VK/zero-scancode Win32 records; release and
+    // unidentified stay empty.
     let mut win32_bytes = Vec::new();
     for ch in ["A", "\t", "\r"] {
         let promoted = WinitKey::Character(ch.into());
@@ -1472,7 +1473,70 @@ fn windows_vk_packet_text_reaches_ordinary_and_win32_input_encoders() {
     ));
     assert_eq!(
         String::from_utf8_lossy(&win32_bytes),
-        "\x1b[0;0;65;1;0;1_\x1b[0;0;9;1;0;1_\x1b[0;0;13;1;0;1_",
-        "encode_win32_key_records must encode promoted VK_PACKET text and drop releases / other unidentified keys"
+        "\x1b[0;0;65;1;0;1_\x1b[0;0;65;0;0;1_\x1b[0;0;9;1;0;1_\x1b[0;0;9;0;0;1_\x1b[0;0;13;1;0;1_\x1b[0;0;13;0;0;1_",
+        "encode_win32_key_records must emit paired down+up VK_PACKET records and drop releases / other unidentified keys"
+    );
+}
+
+#[test]
+fn win32_packet_doubled_chars_and_surrogates_keep_matching_key_ups() {
+    use winit::keyboard::NativeKeyCode;
+
+    let packet_phys = PhysicalKey::Unidentified(NativeKeyCode::Windows(0));
+    let mut doubled = Vec::new();
+    for _ in 0..2 {
+        let m = WinitKey::Character("M".into());
+        doubled.extend_from_slice(&super::super::bindings::encode_win32_key_records(
+            packet_phys,
+            &m,
+            &m,
+            Modifiers::NONE,
+            KeyEventType::Press,
+            Some("M"),
+        ));
+    }
+    // Each 'M' must be closed by a matching key-up so conhost cannot coalesce
+    // adjacent identical key-downs into wRepeatCount=2 (GAMMA -> GAMMMA).
+    assert_eq!(
+        String::from_utf8_lossy(&doubled),
+        "\x1b[0;0;77;1;0;1_\x1b[0;0;77;0;0;1_\x1b[0;0;77;1;0;1_\x1b[0;0;77;0;0;1_",
+        "doubled VK_PACKET characters must be separated by matching key-up records"
+    );
+
+    // Surrogate pair (U+1F600 = 0xD83D, 0xDE00): both key-downs stay adjacent
+    // with no key-up between them, followed by matching key-ups.
+    let emoji = WinitKey::Character("\u{1F600}".into());
+    let emoji_bytes = super::super::bindings::encode_win32_key_records(
+        packet_phys,
+        &emoji,
+        &emoji,
+        Modifiers::NONE,
+        KeyEventType::Press,
+        Some("\u{1F600}"),
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&emoji_bytes),
+        "\x1b[0;0;55357;1;0;1_\x1b[0;0;56832;1;0;1_\x1b[0;0;55357;0;0;1_\x1b[0;0;56832;0;0;1_",
+        "surrogate-pair packet halves must stay adjacent before their key-ups"
+    );
+}
+
+#[test]
+fn win32_dead_key_doubled_units_are_separated_without_trailing_key_up() {
+    let key = WinitKey::Character("\u{b4}".into());
+    let bytes = super::super::bindings::encode_win32_key_records(
+        PhysicalKey::Code(KeyCode::KeyX),
+        &key,
+        &key,
+        Modifiers::NONE,
+        KeyEventType::Press,
+        Some("\u{b4}\u{b4}"),
+    );
+    // Identical adjacent units are separated by one key-up, with no extra
+    // key-up at the end (the hardware release event still emits one).
+    assert_eq!(
+        String::from_utf8_lossy(&bytes),
+        "\x1b[88;45;180;1;0;1_\x1b[88;45;180;0;0;1_\x1b[88;45;180;1;0;1_",
+        "doubled dead-key units must be separated by one key-up without adding a trailing key-up"
     );
 }
