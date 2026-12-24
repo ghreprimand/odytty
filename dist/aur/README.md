@@ -15,8 +15,8 @@ Release exists. That workflow:
 4. checks `PKGBUILD` with `namcap`; and
 5. pushes both generated files to the AUR repository.
 
-The job is idempotent. If the AUR already carries the release version, it exits
-without creating another commit.
+The job is idempotent. If the AUR already carries the same `pkgver` and `pkgrel`,
+it exits without creating another commit.
 
 Publishing requires the repository's AUR credential. When that credential is
 unavailable, the workflow still stamps and validates the package, then exits
@@ -31,6 +31,14 @@ for a specific release is:
 
 ```sh
 gh workflow run aur-publish.yml --ref master -f version=vX.Y.Z
+```
+
+To publish a corrected recipe for the current release, leave the version blank
+and set `pkgrel` to the next packaging revision. A blank version takes the
+recipe from `master`; a given version takes it from that release tag.
+
+```sh
+gh workflow run aur-publish.yml --ref master -f pkgrel=2
 ```
 
 ## Verify A Tagged Release

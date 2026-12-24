@@ -192,9 +192,13 @@ headers ship in the runtime packages, so the reference PKGBUILD needs only
 `rustls`), which builds a small amount of C and assembly: building from source
 needs a C compiler on every platform (`gcc` or `clang` on Linux, which
 `base-devel` already provides on Arch; the Xcode command line tools on macOS;
-the MSVC build tools on Windows). macOS and Windows builds have no other extra
-system dependencies. A build without the `update-check` feature needs no C
-compiler for this and links none of the network stack.
+the MSVC build tools on Windows). `ring`'s C code must not be built as GCC LTO
+bytecode, because Rust's linker cannot resolve its `ring_core_*` symbols from
+GCC LTO objects; disable compiler LTO flags such as `-flto=auto` in `CFLAGS`
+(for example `options=('!lto')` in an Arch `PKGBUILD`). macOS and Windows
+builds have no other extra system dependencies. A build without the
+`update-check` feature needs no C compiler for this and links none of the
+network stack.
 
 Distribution build systems that forbid network access should vendor Rust crates
 before the build step:

@@ -21,6 +21,11 @@ on:
         required: false
         type: string
         default: ""
+      pkgrel:
+        description: "Packaging revision (positive integer; default 1)."
+        required: false
+        type: string
+        default: "1"
     secrets:
       AUR_SSH_PRIVATE_KEY:
         description: "SSH private key used to publish the stamped package to the AUR."
@@ -31,6 +36,10 @@ on:
         description: "Version to publish (leading v optional; blank reads Cargo.toml on master)."
         required: false
         default: ""
+      pkgrel:
+        description: "Packaging revision (positive integer; default 1)."
+        required: false
+        default: "1"
 
 permissions:
   contents: read
@@ -76,11 +85,12 @@ jobs:
 
       - name: Derive version
         id: ver
-        # C40: route the untrusted workflow input through env: so it reaches the
-        # shell as data in a quoted "$INPUT_VERSION" rather than being spliced
-        # into the script text as a raw workflow expression (injection-safe).
+        # C40: route untrusted workflow inputs through env: so they reach the
+        # shell as data in quoted env vars rather than being spliced into the
+        # script text as raw workflow expressions (injection-safe).
         env:
           INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PKGREL: ${{ inputs.pkgrel }}
         shell: bash
         run: |
           in="$INPUT_VERSION"
@@ -99,25 +109,32 @@ jobs:
             echo "::error::invalid version '$version' (expected X.Y.Z)"
             exit 1
           fi
+          pkgrel="${INPUT_PKGREL:-1}"
+          if [[ ! "$pkgrel" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::invalid pkgrel '$pkgrel' (expected positive integer)"
+            exit 1
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          # Expose the derived version to later run: steps as a quoted env var so
-          # they reference "$VERSION" instead of interpolating the step output
-          # expression directly into the shell.
+          echo "pkgrel=$pkgrel" >> "$GITHUB_OUTPUT"
+          # Expose the derived version and pkgrel to later run: steps as quoted
+          # env vars so they never interpolate step output expressions directly.
           echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "PKGREL=$pkgrel" >> "$GITHUB_ENV"
 
       - name: Stamp PKGBUILD, fill checksum, regenerate .SRCINFO, lint
         run: |
           set -euo pipefail
           version="${VERSION}"
+          pkgrel="${PKGREL}"
           # makepkg and updpkgsums refuse to run as root, so do all packaging
           # work as an unprivileged build user that owns the template dir.
           useradd -m builder
           chown -R builder:builder dist/aur
-          runuser -u builder -- env "PKGVER=$version" bash -euo pipefail -c '
+          runuser -u builder -- env "PKGVER=$version" "PKGREL=$pkgrel" bash -euo pipefail -c '
             cd dist/aur
-            # Stamp the release version; the source= URL then resolves to the
-            # just-published release tarball.
-            sed -i -e "s/^pkgver=.*/pkgver=${PKGVER}/" -e "s/^pkgrel=.*/pkgrel=1/" PKGBUILD
+            # Stamp the release version and packaging revision; the source= URL
+            # then resolves to the just-published release tarball.
+            sed -i -e "s/^pkgver=.*/pkgver=${PKGVER}/" -e "s/^pkgrel=.*/pkgrel=${PKGREL}/" PKGBUILD
             # Replace the SKIP placeholder with the real release-tarball sha256.
             updpkgsums
             # Regenerate .SRCINFO from the stamped PKGBUILD - never hand-write.
@@ -137,6 +154,7 @@ jobs:
         run: |
           set -euo pipefail
           version="${VERSION}"
+          pkgrel="${PKGREL}"
           if [ -z "${AUR_SSH_PRIVATE_KEY:-}" ]; then
             echo "AUR publish skipped: no AUR_SSH_PRIVATE_KEY configured."
             echo "Nothing to do; the PKGBUILD was stamped and linted as a validation gate."
@@ -165,13 +183,14 @@ jobs:
           git config --global --add safe.directory '*'
           git clone ssh://aur@aur.archlinux.org/odytty.git aur-repo
           # Idempotency guard (mirrors Scoop's version check): skip if the AUR
-          # repo already carries this pkgver.
-          if grep -qE "^[[:space:]]*pkgver = ${version}$" aur-repo/.SRCINFO 2>/dev/null; then
-            echo "AUR already at ${version}; nothing to do."
+          # repo already carries this pkgver and pkgrel.
+          if grep -qE "^[[:space:]]*pkgver = ${version}$" aur-repo/.SRCINFO 2>/dev/null \
+            && grep -qE "^[[:space:]]*pkgrel = ${pkgrel}$" aur-repo/.SRCINFO 2>/dev/null; then
+            echo "AUR already at ${version}-${pkgrel}; nothing to do."
             exit 0
           fi
           cp dist/aur/PKGBUILD dist/aur/.SRCINFO aur-repo/
           cd aur-repo
           git add PKGBUILD .SRCINFO
-          git commit -m "odytty ${version}-1"
+          git commit -m "odytty ${version}-${pkgrel}"
           git push origin HEAD:master
