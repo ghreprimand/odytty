@@ -697,11 +697,11 @@ impl App {
     /// early-return).
     ///
     /// COALESCING (Phase H): a drag fires one move per pixel; the kernel-side
-    /// PTY resize is deliberately NOT issued here. The on-screen grid reflows
-    /// live per-move, but the shell learns its new size from exactly one
-    /// coalesced `resize_all_panes` the release handler flushes at drag-end  -
-    /// avoiding a `ResizePseudoConsole`/`SIGWINCH` flood that scrambles the
-    /// shell's prompt repaint on ConPTY.
+    /// PTY resize is deliberately NOT issued here. On Linux and macOS the
+    /// on-screen grid reflows live per-move while the shell learns its new size
+    /// from one coalesced `resize_all_panes` at drag-end; on Windows (ConPTY)
+    /// panes also defer their model reflow until release so the model and
+    /// ConPTY see the exact same resize sequence.
     pub(super) fn drag_divider_to_pointer(&mut self) {
         let Some(target) = self.divider_drag else {
             return;

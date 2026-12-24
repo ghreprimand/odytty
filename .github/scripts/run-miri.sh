@@ -117,7 +117,8 @@ filters=(
   "probe|core::scrollback_tests::default_limit|default scrollback cap"
   "probe|core::scrollback_tests::terminal_set_scrollback_limit|live scrollback limit"
   "probe|core::scrollback_tests::open_|unterminated open-line bounds"
-  "probe|core::scrollback_tests::shell_owns_resize_|shell-owned resize behavior"
+  "probe|core::scrollback_tests::reflow_without_repaint_|no-repaint ConPTY resize behavior"
+  "probe|core::scrollback_tests::windows_|Windows ConPTY resize behavior"
   "probe|core::scrollback_tests::search_survives_width_change|search across reflow"
   "probe|core::scrollback_tests::snapshot_coherent_across_width_change|snapshot coherence across reflow"
 

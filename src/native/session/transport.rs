@@ -735,20 +735,14 @@ impl WorkspaceSet {
         )
     }
 
-    /// Reflow every pane's terminal **model + cell metrics** to the laid-out
-    /// dimensions WITHOUT issuing the kernel-side PTY (`TIOCSWINSZ`) / attached
-    /// (`Resize` frame) resize. The on-screen grid reflows live, but the shell
-    /// is NOT told its size changed.
-    ///
-    /// COALESCING (Phase H decision gate → option (a), flush-on-release): a
-    /// divider drag fires one pointer-move event per pixel. Routing each through
-    /// the full `resize_all_panes` flooded the shell with one
-    /// `ResizePseudoConsole`/`SIGWINCH` per move - on Windows ConPTY that
-    /// scrambles PSReadLine's prompt as it repaints mid-resize. So the live
-    /// per-move drag reflows the model only (this method) and the left-release
-    /// handler flushes exactly one real `resize_all_panes` (PTY included) at
-    /// drag-end, when the final size is settled. See `App::drag_divider_to_pointer`
-    /// and the RELEASE-SNAP block in `app::pointer`.
+    /// Reflow every POSIX pane's terminal **model + cell metrics** to the
+    /// laid-out dimensions WITHOUT issuing the kernel-side PTY (`TIOCSWINSZ`) /
+    /// attached (`Resize` frame) resize. On Linux and macOS the on-screen grid
+    /// reflows live while the shell is told once at release; on Windows
+    /// (`reflow_without_repaint`), panes defer their model reflow until release
+    /// too so intermediate narrow widths do not push rows into scrollback that
+    /// ConPTY never saw. See `App::drag_divider_to_pointer` and the
+    /// RELEASE-SNAP block in `app::pointer`.
     pub(in crate::native) fn reflow_all_panes_for_drag(
         &mut self,
         content: PaneRect,

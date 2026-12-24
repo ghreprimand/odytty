@@ -1349,3 +1349,130 @@ fn kitty_alternate_keys_follow_the_layout_and_physical_key() {
         );
     }
 }
+
+#[test]
+fn windows_vk_packet_text_reaches_ordinary_and_win32_input_encoders() {
+    use winit::keyboard::{NativeKey, NativeKeyCode};
+
+    let recorder = KeyRecordingWriter::default();
+    let recorded = recorder.bytes.clone();
+    let writer: PtyWriter = Arc::new(Mutex::new(Box::new(recorder)));
+    let (mut app, terminal) = headless_app_with_writer(
+        NativeOptions::default(),
+        Dimensions::new(80, 24),
+        Settings::default(),
+        writer,
+    );
+
+    let vk_packet = || WinitKey::Unidentified(NativeKey::Windows(0x00E7));
+    let other_unidentified = || WinitKey::Unidentified(NativeKey::Windows(0x00FF));
+    let packet_phys = PhysicalKey::Unidentified(NativeKeyCode::Windows(0));
+
+    // Ordinary mode: repeated VK_PACKET presses + releases, plus CR/LF/Tab.
+    for ch in ["H", "i", "\t", "\r", "\n"] {
+        app.drive_keyboard_input_for_test(
+            vk_packet(),
+            packet_phys,
+            Modifiers::NONE,
+            KeyEventType::Press,
+            Some(ch),
+        );
+        app.drive_keyboard_input_for_test(
+            vk_packet(),
+            packet_phys,
+            Modifiers::NONE,
+            KeyEventType::Release,
+            None,
+        );
+    }
+    // Other unidentified native code must stay ignored even with text.
+    app.drive_keyboard_input_for_test(
+        other_unidentified(),
+        packet_phys,
+        Modifiers::NONE,
+        KeyEventType::Press,
+        Some("Z"),
+    );
+    assert_eq!(
+        *recorded.lock().expect("ordinary bytes"),
+        b"Hi\t\r\r",
+        "ordinary encoder must deliver VK_PACKET text (normalizing LF to CR) and ignore releases / other unidentified keys"
+    );
+
+    // Win32 input mode (CSI ? 9001 h): on Windows, App routes through
+    // encode_win32_key_records; on Unix, key_modes_from_core keeps ordinary VT
+    // encoding (asserted below) while encode_win32_key_records is also checked
+    // directly for VK_PACKET's unidentified physical key.
+    recorded.lock().expect("clear bytes").clear();
+    terminal.lock().expect("terminal").advance(b"\x1b[?9001h");
+    for ch in ["A", "\t", "\r"] {
+        app.drive_keyboard_input_for_test(
+            vk_packet(),
+            packet_phys,
+            Modifiers::NONE,
+            KeyEventType::Press,
+            Some(ch),
+        );
+        app.drive_keyboard_input_for_test(
+            vk_packet(),
+            packet_phys,
+            Modifiers::NONE,
+            KeyEventType::Release,
+            None,
+        );
+    }
+    app.drive_keyboard_input_for_test(
+        other_unidentified(),
+        packet_phys,
+        Modifiers::NONE,
+        KeyEventType::Press,
+        Some("Z"),
+    );
+    let expected_app_win32 = if cfg!(windows) {
+        "\x1b[0;0;65;1;0;1_\x1b[0;0;9;1;0;1_\x1b[0;0;13;1;0;1_"
+    } else {
+        "A\t\r"
+    };
+    assert_eq!(
+        String::from_utf8_lossy(&recorded.lock().expect("app win32 bytes")),
+        expected_app_win32,
+        "App must deliver VK_PACKET through the active encoder and ignore releases / other unidentified keys"
+    );
+
+    // Direct win32-input encoder check runs on every OS (including Linux):
+    // promoted VK_PACKET character with PhysicalKey::Unidentified emits
+    // zero-VK/zero-scancode Win32 records; release and unidentified stay empty.
+    let mut win32_bytes = Vec::new();
+    for ch in ["A", "\t", "\r"] {
+        let promoted = WinitKey::Character(ch.into());
+        win32_bytes.extend_from_slice(&super::super::bindings::encode_win32_key_records(
+            packet_phys,
+            &promoted,
+            &promoted,
+            Modifiers::NONE,
+            KeyEventType::Press,
+            Some(ch),
+        ));
+        win32_bytes.extend_from_slice(&super::super::bindings::encode_win32_key_records(
+            packet_phys,
+            &vk_packet(),
+            &vk_packet(),
+            Modifiers::NONE,
+            KeyEventType::Release,
+            None,
+        ));
+    }
+    win32_bytes.extend_from_slice(&super::super::bindings::encode_win32_key_records(
+        packet_phys,
+        &other_unidentified(),
+        &other_unidentified(),
+        Modifiers::NONE,
+        KeyEventType::Press,
+        Some("Z"),
+    ));
+    assert_eq!(
+        String::from_utf8_lossy(&win32_bytes),
+        "\x1b[0;0;65;1;0;1_\x1b[0;0;9;1;0;1_\x1b[0;0;13;1;0;1_",
+        "encode_win32_key_records must encode promoted VK_PACKET text and drop releases / other unidentified keys"
+    );
+}

@@ -3615,6 +3615,23 @@ impl App {
         self.modifiers = previous;
     }
 
+    /// Drive a raw winit keyboard-input event (including `event.text`) through
+    /// `App::dispatch_keyboard_input`.
+    #[cfg(test)]
+    pub(in crate::native) fn drive_keyboard_input_for_test(
+        &mut self,
+        logical: WinitKey,
+        physical: PhysicalKey,
+        modifiers: crate::input::Modifiers,
+        event_type: KeyEventType,
+        text: Option<&str>,
+    ) {
+        let previous = self.modifiers;
+        self.modifiers = modifiers;
+        self.dispatch_keyboard_input(logical.clone(), logical, physical, event_type, text, text);
+        self.modifiers = previous;
+    }
+
     /// Test seam (§7 K2): drive a character key with explicit ctrl/shift
     /// modifiers through the production `handle_key_event_with_text` path (so the prefix
     /// engine sees the real chord). Restores the prior modifier state after. The

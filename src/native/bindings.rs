@@ -1032,16 +1032,7 @@ pub(super) fn map_win32_key_event(
     } else {
         win32_virtual_key_from_logical(base_logical).unwrap_or(physical_virtual_key)
     };
-    let mut control_key_state = 0;
-    if mods.ctrl {
-        control_key_state |= WIN32_LEFT_CTRL;
-    }
-    if mods.alt {
-        control_key_state |= WIN32_LEFT_ALT;
-    }
-    if mods.shift {
-        control_key_state |= WIN32_SHIFT;
-    }
+    let mut control_key_state = win32_control_state(mods);
     if enhanced {
         control_key_state |= WIN32_ENHANCED_KEY;
     }
@@ -1090,11 +1081,24 @@ pub(super) fn encode_win32_key_records(
     event_type: KeyEventType,
     generated_text: Option<&str>,
 ) -> Vec<u8> {
-    let Some(mut event) = map_win32_key_event(physical, logical, base_logical, mods, event_type)
-    else {
-        return Vec::new();
-    };
-    if event_type == KeyEventType::Release || mods.ctrl {
+    let (mut event, is_packet) =
+        match map_win32_key_event(physical, logical, base_logical, mods, event_type) {
+            Some(event) => (event, false),
+            None => match (event_type, logical) {
+                (KeyEventType::Release, _) => return Vec::new(),
+                (_, WinitKey::Character(text)) if !text.is_empty() => (
+                    Win32KeyEvent {
+                        virtual_key: 0,
+                        scan_code: 0,
+                        unicode_char: 0,
+                        control_key_state: win32_control_state(mods),
+                    },
+                    true,
+                ),
+                _ => return Vec::new(),
+            },
+        };
+    if !is_packet && (event_type == KeyEventType::Release || mods.ctrl) {
         return crate::input::encode_win32_key_event(event, event_type);
     }
     // Produced text is used only for text keys and only when it is printable;
@@ -1148,6 +1152,12 @@ fn win32_virtual_key_from_logical(logical: &WinitKey) -> Option<u16> {
         '\'' => Some(0xde),
         _ => None,
     }
+}
+
+fn win32_control_state(mods: Modifiers) -> u16 {
+    (if mods.ctrl { WIN32_LEFT_CTRL } else { 0 })
+        | (if mods.alt { WIN32_LEFT_ALT } else { 0 })
+        | (if mods.shift { WIN32_SHIFT } else { 0 })
 }
 
 fn set_control_bit(state: &mut u16, bit: u16, set: bool) {

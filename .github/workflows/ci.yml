@@ -42,8 +42,8 @@ jobs:
     # 12-min test attempts can stack on top of a cold release+debug build
     # (~8-12 min; `target` is no longer cached - see the Cache step), the macOS
     # macOS needs 40 minutes for its bounded PTY retry. Windows allows the
-    # additional frozen-backend/candidate transport builds, each with a 900s
-    # subprocess deadline. Linux retains its 25-minute ceiling.
+    # additional candidate default-route transport build with a 900s subprocess
+    # deadline. Linux retains its 25-minute ceiling.
     timeout-minutes: ${{ matrix.os == 'macos-latest' && 40 || matrix.os == 'windows-latest' && 60 || 25 }}
     strategy:
       fail-fast: false
@@ -167,10 +167,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & ./scripts/conpty-runtime/Test-Package.ps1 -Binary target/release/odytty.exe -Runtime (Join-Path $env:RUNNER_TEMP 'verified-conpty')
 
-      - name: Windows default-route failing-before and passing-after
+      - name: Windows default-route check
         if: runner.os == 'Windows'
         shell: pwsh
-        timeout-minutes: 31
+        timeout-minutes: 16
         run: '& ./scripts/conpty-runtime/Test-DefaultRoute.ps1'
 
       - name: Clippy

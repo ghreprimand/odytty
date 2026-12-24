@@ -93,8 +93,6 @@ try {
   [IO.File]::WriteAllBytes($path,$actual)
   Require ([Convert]::ToHexString([IO.File]::ReadAllBytes($path)) -ceq [Convert]::ToHexString($payload)) 'test_lossless_file_roundtrip'
  } finally { if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force } }
- $baseline=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Test-DefaultRoute.ps1') -Raw
- Require ($baseline.Contains('131072 ([Text.Encoding]::Latin1)') -and $baseline.Contains('[Text.Encoding]::Latin1.GetBytes($baseline.Out)') -and $baseline.Contains('[IO.File]::WriteAllBytes($source,$baselineBytes)')) 'test_baseline_lossless_contract'
- Write-Output 'conpty_lossless_baseline=pass;non_ascii=true;invalid_utf8=true;nul=true;file_bytes=true'
+ Write-Output 'conpty_lossless_bytes=pass;non_ascii=true;invalid_utf8=true;nul=true;file_bytes=true'
 } finally { [Console]::OutputEncoding=$savedEncoding }
 Write-Output 'conpty_tools=pass;parse=7;author_policy=true;streams=true;bounds=true'

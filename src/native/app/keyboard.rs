@@ -1421,13 +1421,46 @@ impl App {
             self.modifiers,
             self.super_key,
         );
-        self.handle_key_event_with_text(
+        self.dispatch_keyboard_input(
             event.logical_key,
             binding_key,
             event.physical_key,
             event_type,
+            event.text.as_deref(),
             generated_text.as_deref(),
         );
+    }
+
+    pub(super) fn dispatch_keyboard_input(
+        &mut self,
+        logical: WinitKey,
+        binding_key: WinitKey,
+        physical: PhysicalKey,
+        event_type: KeyEventType,
+        text: Option<&str>,
+        generated_text: Option<&str>,
+    ) {
+        // Windows delivers SendInput(KEYEVENTF_UNICODE) text (used by text
+        // expanders, emoji pickers, and input tools) as VK_PACKET (0xE7), which
+        // winit reports as Key::Unidentified(NativeKey::Windows(0xE7)) with the
+        // text in event.text. Promote non-empty press/repeat packets here so
+        // shortcuts, overlays, text fields, broadcast, read-only panes, and
+        // both encoders see an ordinary character event. Releases and every
+        // other unidentified key stay untouched.
+        const WINDOWS_VK_PACKET: u16 = 0x00E7;
+        let (logical, binding_key) = if event_type != KeyEventType::Release
+            && matches!(
+                logical,
+                WinitKey::Unidentified(winit::keyboard::NativeKey::Windows(WINDOWS_VK_PACKET))
+            )
+            && let Some(packet_text) = text.filter(|s| !s.is_empty())
+        {
+            let key = WinitKey::Character(winit::keyboard::SmolStr::new(packet_text));
+            (key.clone(), key)
+        } else {
+            (logical, binding_key)
+        };
+        self.handle_key_event_with_text(logical, binding_key, physical, event_type, generated_text);
     }
 }
 
