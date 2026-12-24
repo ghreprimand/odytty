@@ -24,9 +24,11 @@ measurement apparatus.
 
 ## v0.17.6: Compatibility And Maintenance (published)
 
-Code items have passing blocking Linux, macOS, and Windows CI. Hands-on
-results for this release are recorded separately; no item below claims
-device acceptance. The release notes are in
+Code items have passing blocking Linux, macOS, and Windows CI. Hands-on steps
+ran on Linux only; the final candidate was checked by scripts on Linux, Windows
+and macOS. Items below do not claim hands-on acceptance on Windows or macOS. The
+results and what was not covered are under Platform acceptance in the release
+notes,
 [`docs/releases/0.17.6.md`](docs/releases/0.17.6.md).
 
 - [x] Optional update notifications, off by default: a first-launch choice,
@@ -69,6 +71,10 @@ device acceptance. The release notes are in
       zbus_names and zvariant crates.
 - [x] Windows ConPTY preparation reports certificate-chain failures and
       verifies an expired timestamp certificate at the signing time.
+- [x] Narrowing a Windows window wraps visible lines instead of cutting them,
+      keeps the top lines on screen, and rejoins the lines on widening.
+- [x] Text that Windows tools type as Unicode key packets reaches the terminal
+      and text fields.
 - [x] Security regression coverage for paste confirmation, history
       clearing, shell working-directory encoding and the interactive input
       decoder; update-check state fixes and test isolation.

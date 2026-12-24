@@ -1,5 +1,6 @@
 # Archon Genesis local state
 .archon/
+.arco/
 
 # Local agent guidance generated from the Genesis seed
 AGENTS.md

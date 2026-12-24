@@ -44,7 +44,7 @@
     </screenshot>
   </screenshots>
   <releases>
-    <release version="0.17.6" date="2026-12-05">
+    <release version="0.17.6" date="2026-12-24">
       <description>
         <p>This release adds optional update notifications that are off by default and send a request only after automatic checks are enabled or when Check for updates is pressed, a query that reports the running font to programs in a pane, DECXCPR cursor position replies, and Kitty image numbers on display and delete. Soft-wrapped URLs and paths now open as one target. After text fills a row exactly, erase in line now keeps the next character on that row. Erase in display does the same.</p>
         <p>It also refuses partial Kitty file and shared-memory reads, confirms macOS file opens from terminal output, records detached session host panics and early exits, waits for queued input before closing a session attached to a session host, improves Windows console runtime certificate diagnostics, and moves the Wayland shortcut portal to zbus 6. The AppImage no longer crashes at startup on X11 when the system libxkbcommon is newer than the one it was built with.</p>
