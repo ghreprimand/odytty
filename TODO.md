@@ -1,6 +1,6 @@
 # OdyTTY TODO
 
-Published release: **v0.17.6**.
+Published release: **v0.17.7**.
 
 Living delivery record and forward backlog for OdyTTY. Each release section
 below records what shipped in that cycle; historical stage sections preserve
@@ -22,13 +22,21 @@ Internal regression work uses the [frozen sampling protocol](docs/internal-bench
 Native first-frame startup and GPU presentation costs still require controlled
 measurement apparatus.
 
-## v0.17.7: Update Notice (in development)
+## v0.17.7: Windows Start And Update Notice (published)
 
-- [ ] Ask once about update checks on every install that has not chosen,
+What was not tested is listed under Known limits in the release notes,
+[`docs/releases/0.17.7.md`](docs/releases/0.17.7.md).
+
+- [x] Link the C runtime into `odytty.exe`, so OdyTTY starts on a Windows PC
+      without the Visual C++ runtime.
+- [x] Ask once about update checks on every install that has not chosen,
       existing ones included, with no answer preselected.
-- [ ] How to update on the update notice, with exact steps for the `.deb`,
-      `.rpm` and AUR packages as well. The notice returns daily until it is
-      used.
+- [x] How to update on the update notice, with exact steps for the `.deb`,
+      `.rpm` and AUR packages as well. The notice returns at most once a day
+      until it is used.
+- [x] Build the AUR package without compiler LTO, and allow a packaging revision
+      to be published. The fix is out as 0.17.6-2.
+- [x] Shorten the README and correct the documentation against the source.
 
 ## v0.17.6: Compatibility And Maintenance (published)
 

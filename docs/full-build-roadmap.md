@@ -130,6 +130,10 @@ its cross-platform or evidence gate is not met.
   opens, session host and Windows console runtime diagnostics, width-profile
   regression coverage, the zbus 6 portal migration, security regression
   coverage and Actions maintenance.
+- **Shipped v0.17.7 - Windows start and update notice.** The C runtime inside
+  `odytty.exe`, one question about update checks for every install that has not
+  chosen, How to update on the update notice, an AUR package that builds with
+  stock settings, and a shorter README with corrected guides.
 - **v0.18.0 - Windows parity.** Supported default-terminal registration and a
   secure ConPTY detached/resumable-session path, with Linux and macOS regression
   coverage kept intact.
@@ -984,8 +988,8 @@ ship:
    reliability patch, the v0.15.6 cursor-glide regression fix, the v0.15.7
    Wayland stall-prevention and merge-autosave patch, and the v0.15.8 macOS
    idle-CPU patch. Version 0.16.0 publishes pane and window workflows;
-   v0.17.0, v0.17.5 and v0.17.6 are published; v0.18.0 is the next planned
-   feature checkpoint.
+   v0.17.0, v0.17.5, v0.17.6 and v0.17.7 are published; v0.18.0 is the next
+   planned feature checkpoint.
    Do not hold a completed checkpoint for later roadmap work, and
    do not pull a later feature forward without its platform, security,
    documentation, and evidence gates.

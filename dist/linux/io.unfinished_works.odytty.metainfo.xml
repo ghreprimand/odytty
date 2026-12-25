@@ -44,6 +44,12 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.17.7" date="2026-12-25">
+      <description>
+        <p>OdyTTY now asks everyone who has not chosen, once, whether to check for updates. Checks stay off until you say yes. The update notice shows how to update your copy and comes back, at most once a day, until you use one of its buttons. OdyTTY never downloads or installs an update.</p>
+        <p>On Windows, OdyTTY now starts on a PC without the Visual C++ runtime. The AUR package builds with the stock Arch settings. The README is shorter and the guides are corrected.</p>
+      </description>
+    </release>
     <release version="0.17.6" date="2026-12-24">
       <description>
         <p>This release adds optional update notifications that are off by default and send a request only after automatic checks are enabled or when Check for updates is pressed, a query that reports the running font to programs in a pane, DECXCPR cursor position replies, and Kitty image numbers on display and delete. Soft-wrapped URLs and paths now open as one target. After text fills a row exactly, erase in line now keeps the next character on that row. Erase in display does the same.</p>

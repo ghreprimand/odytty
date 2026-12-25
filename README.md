@@ -1,6 +1,6 @@
 # OdyTTY
 
-Published release: **v0.17.6**.
+Published release: **v0.17.7**.
 
 **A GPU-rendered terminal with a retro look, 145 themes, and settings in its own menus.**
 

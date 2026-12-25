@@ -1,12 +1,13 @@
 # Release notes
 
-Published release: **v0.17.6**.
+Published release: **v0.17.7**.
 
 A short guide to what each OdyTTY release adds or improves for everyday use.
 For the detailed development history, see the [devlog](../../DEVLOG.md).
 
 | Release | Highlights |
 | --- | --- |
+| [v0.17.7](0.17.7.md) | Starts on Windows PCs without the Visual C++ runtime, asks everyone once about update checks, a How to update button on the update notice, an AUR package that builds with stock settings, a shorter README and corrected guides. |
 | [v0.17.6](0.17.6.md) | Optional update notifications off by default, a running-font query, DECXCPR replies, Kitty image numbers on display and delete, refusal of partial Kitty file and shared-memory reads, whole soft-wrapped URL and path opening, macOS file-open confirmation, and session host and Windows console runtime diagnostics. |
 | [v0.17.5](0.17.5.md) | Cluster ownership and font shaping beyond the tuned script groups, joining scripts beyond Arabic including fallback faces, right-to-left paragraphs and alternate-screen bidi display, wide-owner block cursors, ASCII and Grantha fallback, macOS color keycaps, Windows transparency, the bundled Windows ConPTY runtime for Sixel, color emoji in layered replay previews, the macOS child locale, image extent consistency, X11 tab release, startup ambiguous width and detached launches. |
 | [v0.17.0](0.17.0.md) | International text ownership, script shaping, optional bidi display, alternate zero, SVG color glyphs and legacy symbols. |
