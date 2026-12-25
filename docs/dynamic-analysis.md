@@ -14,7 +14,7 @@ are promoted to `required`: encoding, charset, cursor, alternate-screen,
 search, and selection. All six passed runs `30687422002`, `31239892322`, and
 the isolated confirmation run `31295390309`.
 
-The two scheduled workflows are red because diagnostic Miri probes failed or
+The first two scheduled runs were red because diagnostic Miri probes failed or
 timed out, not because the promoted subset regressed. AddressSanitizer and
 ThreadSanitizer passed in both scheduled runs. The isolated confirmation ran
 only Miri; its sanitizer jobs were intentionally skipped.
@@ -148,7 +148,7 @@ family from hiding the results of neighboring families and gives every timeout
 an attributable scope.
 
 The workflow isolates the six required filters in one job and distributes all
-52 probes across nine round-robin shards. Jobs run serially, retain distinct
+53 probes across nine round-robin shards. Jobs run serially, retain distinct
 artifacts, and continue after another shard fails. Each job executes at most
 six filters. With a 1,800-second setup limit, 900 seconds per filter, and
 60 seconds of kill grace per command, the bounded execution totals at most

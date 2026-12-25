@@ -24,7 +24,7 @@ cask "odytty" do
 
   url "https://github.com/ghreprimand/odytty/releases/download/v#{version}/odytty-#{version}-macos-arm64.zip"
   name "OdyTTY"
-  desc "Reliable, GPU-rendered terminal emulator with an OdysseyOS visual identity"
+  desc "GPU-rendered terminal with a retro look, 145 themes and in-app settings"
   homepage "https://github.com/ghreprimand/odytty"
 
   depends_on arch: :arm64

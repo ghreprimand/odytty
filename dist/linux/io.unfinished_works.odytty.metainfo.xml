@@ -4,7 +4,7 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-only</project_license>
   <name>OdyTTY</name>
-  <summary>GPU-rendered terminal emulator with an Odyssey visual identity</summary>
+  <summary>GPU-rendered terminal with a retro look, 145 themes and in-app settings</summary>
   <developer id="io.unfinished_works">
     <name>Unfinished Works</name>
   </developer>
@@ -29,7 +29,7 @@
       state, render geometry, and GPU presentation.
     </p>
     <p>
-      The project explores a distinctive Odyssey visual identity while keeping
+      It has a retro look, 145 themes and settings in its own menus, while keeping
       terminal correctness, readable text, predictable input, local privacy, and
       performance as hard requirements.
     </p>
@@ -40,7 +40,7 @@
   <screenshots>
     <screenshot type="default">
       <image>https://raw.githubusercontent.com/ghreprimand/odytty/master/assets/demo.png</image>
-      <caption>OdyTTY running a shell with the Odyssey visual identity</caption>
+      <caption>OdyTTY running a shell with the default theme</caption>
     </screenshot>
   </screenshots>
   <releases>

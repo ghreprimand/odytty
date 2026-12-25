@@ -386,8 +386,8 @@ labels, and visible font-load failure reporting all ship today.
   hand-editing config.
 - **Shipped - CLI introspection: list available fonts**, completing the
   existing introspection helpers.
-- **Shipped - Settings completeness.** Every configuration group (15 raw groups,
-  including the connection and session groups) maps into one of the panel's 10
+- **Shipped - Settings completeness.** Every configuration group (17 raw groups,
+  including the connection and session groups) maps into one of the panel's 13
   display sections, so no shipped knob is unreachable from the panel; a field
   inventory confirmed every user-facing `Settings` field surfaces through a reachable
   `SettingInfo` row (`native_autoclose` included, via the Development → Advanced
@@ -636,7 +636,7 @@ is opt-in or configurable and never disturbs an application's own mouse handling
   window starts in the active pane's working directory (from the OSC 7 cwd
   already tracked per pane), not the directory OdyTTY was launched from. New tabs
   seed the directory into both the spawned shell and the pane's advisory cwd; new
-  windows carry it via the existing `--working-directory` argument. A pane with no
+  windows, which open in the same process, start in it too. A pane with no
   tracked cwd falls back to the default directory, and opening is never blocked on
   a missing cwd. Cross-platform (ConPTY honors the working directory; drive-letter
   OSC 7 cwds are normalized).
@@ -681,9 +681,10 @@ is opt-in or configurable and never disturbs an application's own mouse handling
   documented opt-in for Windows-style paste.
 - **Shipped - Interactive paths.** Detect file paths (and `path:line:col` spans) in
   terminal output and make them actionable: an armed-underline hover affordance and
-  modifier (`Ctrl`) click to open a file in the editor (jumping to the line/column
-  where present), resolved through an editor matrix with a `$EDITOR`/`$VISUAL`
-  fallback and the existing argv-safe, no-shell-interpolation open dispatch.
+  modifier click (`Ctrl`, or `Cmd` on macOS) to open the target. A path with a line
+  number opens in the editor at that position, resolved through an editor matrix
+  with a `$EDITOR`/`$VISUAL` fallback; other files and directories open with the
+  system default. Both use the existing argv-safe, no-shell-interpolation open dispatch.
   Stat-gated so only paths that actually resolve light up, opt-in behind the
   `interactive_paths` master gate with a byte-identical off path (the barewords,
   click-hint, and inline-image sub-keys stay inert until the gate is on), and

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
   <title id="title">OdyTTY</title>
-  <desc id="desc">An Odyssey gateway arch with an optically centered terminal prompt.</desc>
+  <desc id="desc">A gateway arch with an optically centered terminal prompt.</desc>
   <defs>
     <linearGradient id="gold" x1="0" y1="192" x2="0" y2="58" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#ff8c00"/>

@@ -16,9 +16,7 @@ the version being released.
 - [Release Workflow Jobs](#release-workflow-jobs)
 - [Verify Publishing Channels](#verify-publishing-channels)
 - [Build A Fallback Source Archive](#build-a-fallback-source-archive)
-- [Verify The Odyssey Package](#verify-the-odyssey-package)
 - [Package-Monitor Compatibility](#package-monitor-compatibility)
-- [Odyssey-Mon Upstream Tracking](#odyssey-mon-upstream-tracking)
 - [Versioning](#versioning)
 
 ## Continuous Integration
@@ -27,7 +25,7 @@ OdyTTY uses GitHub-hosted runners for these workflows:
 
 | Workflow | Trigger | Result |
 | --- | --- | --- |
-| `.github/workflows/ci.yml` | Pushes and pull requests to `master`, and pushes to `release/**` patch branches | Formats, builds, lints, and tests on Ubuntu, macOS, and Windows; enforces the production-file guard and checks shipped shell scripts and release-gate fixtures; publishes no artifacts |
+| `.github/workflows/ci.yml` | Pushes and pull requests to `master`, and pushes to `ci/**` verification and `release/**` patch branches | Formats, builds, lints, and tests on Ubuntu, macOS, and Windows; enforces the production-file guard and checks shipped shell scripts and release-gate fixtures; publishes no artifacts |
 | `.github/workflows/release.yml` | `vX.Y.Z` tags or manual validation | Builds all seven release artifact types; tag runs also publish the release and update package channels |
 | `.github/workflows/rustsec-audit.yml` | Pull requests touching the release or fuzz-workspace manifests and lockfiles, or the audit script or workflow; a weekly schedule; and manual dispatch | Runs `cargo audit` against both locked dependency graphs; the `release` job runs the same audit before publishing; publishes no artifacts |
 | `.github/workflows/deep-fuzz.yml` | Weekly schedule or manual dispatch | Runs the ignored parser/protocol and graphics fuzz tiers at 40,000 iterations and retains logs for 14 days |
@@ -263,8 +261,10 @@ signing, and neither substitutes for it. This is a cost decision, recorded
 plainly rather than left to be discovered at download time:
 
 - **macOS:** the app is ad-hoc signed, without Apple Developer ID signing or
-  notarization. Gatekeeper will refuse to open it on first launch; a user has to
-  right-click and choose Open, or clear the quarantine attribute, to run it.
+  notarization. Gatekeeper refuses to open it on first launch; a user has to
+  choose **Open Anyway** in System Settings, Privacy & Security (on macOS 14 and
+  earlier, right-click and choose Open), or clear the quarantine attribute, to
+  run it. The Homebrew cask clears the attribute itself.
 - **Windows:** the executable is unsigned. SmartScreen shows an
   unknown-publisher warning, and a user has to choose "More info" and then "Run
   anyway".
@@ -673,21 +673,6 @@ Using `git archive` is part of the provenance contract: it substitutes the
 `.git_archival.txt` token so a build from the extracted archive reports the
 tagged commit instead of `unavailable`.
 
-## Verify The Odyssey Package
-
-Build the Odyssey package from the published archive rather than the working
-tree. Then verify ownership and the installed version:
-
-```sh
-cd ~/pkgbuilds/odytty
-odyssey-build
-pacman -Qi odytty
-pacman -Qo /usr/bin/odytty \
-  /usr/share/applications/io.unfinished_works.odytty.desktop \
-  /usr/share/metainfo/io.unfinished_works.odytty.metainfo.xml
-odytty --version
-```
-
 ## Package-Monitor Compatibility
 
 The GitHub Release is the upstream signal for package monitors. These values
@@ -705,21 +690,6 @@ Do not publish a release whose source archive fails:
 ```sh
 cargo build --release --locked
 ```
-
-## Odyssey-Mon Upstream Tracking
-
-Odyssey-Mon reads the installed package version from `pacman -Qi odytty` and
-compares it with GitHub tags. Configure the upstream source as:
-
-```text
-type: github
-owner: ghreprimand
-repo: odytty
-tag_prefix: v
-```
-
-Odyssey-Mon normalizes the leading `v` and the package-release suffix, so an
-upstream `vX.Y.Z` tag compares with an installed `X.Y.Z-1` package.
 
 ## Versioning
 

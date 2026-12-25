@@ -37,12 +37,11 @@ shipped scope, platform model, and rendering stack.
 
 ## The Spark
 
-OdyTTY began as an answer to a Linux From Scratch system called
-OdysseyOS: if a system has a distinct working environment, what would its
-terminal feel like if it were built from the ground up rather than skinned from
-something else? OdysseyOS remains the naming and visual inspiration, but OdyTTY
-is a standalone public, Linux-first terminal emulator with shipped macOS and
-Windows builds, not an OdysseyOS-only tool.
+OdyTTY began with a question: what would a terminal feel like if it were built
+from the ground up, with its own look, rather than skinned from something else?
+It is a public, Linux-first terminal emulator with shipped macOS and Windows
+builds. The name comes from OdysseyOS, the Linux From Scratch system for which
+the project began.
 
 The open questions that drive the project: can a terminal emulator add richer
 visual effects, better themes, a stronger sense of identity, and features that
@@ -56,7 +55,7 @@ terminal.
 
 ## Concept
 
-OdyTTY is a reliable terminal emulator with its own Odyssey-inspired visual
+OdyTTY is a reliable terminal emulator with its own retro visual
 identity, exploring how motion, themes, effects, and interface details can make
 command-line work feel more alive without weakening core terminal behavior. Its
 central question is whether a terminal can add useful, nonstandard features and
@@ -596,9 +595,9 @@ also survive, with Cancel restoring the newly loaded theme. Env-pinned keys are 
 `ODYTTY_*` at startup is held at that value for the session lifetime; live
 reload cannot override it.
 
-All settings in [`docs/runtime-knobs.md`](docs/runtime-knobs.md) except `native_autoclose_ms` are
-live-reloadable when their environment variable was not set at startup. Font
-path, family, size, weight, line height, subpixel, synthetic style, stem
+All settings in [`docs/runtime-knobs.md`](docs/runtime-knobs.md) except `native_autoclose_ms`,
+`quick_terminal` and the `quick_terminal_*` keys are live-reloadable when their
+environment variable was not set at startup. Font path, family, size, weight, line height, subpixel, synthetic style, stem
 darkening, symbol fallback, and geometric box-drawing changes rebuild or
 re-rasterize the glyph atlas as needed, recompute cell metrics when those
 metrics change, and push PTY `TIOCSWINSZ` through the same path used for HiDPI
@@ -609,9 +608,10 @@ A bad
 rewrite is a no-op; a deleted config file keeps the current settings; reload
 never panics.
 
-**Startup-only setting.** `native_autoclose_ms` is not reloadable. Changing a
+**Startup-only settings.** `native_autoclose_ms` is not reloadable. Changing a
 lifecycle smoke timer mid-session would make manual and automated test behavior
-ambiguous.
+ambiguous. `quick_terminal` and the `quick_terminal_*` keys apply at the next
+launch.
 
 **CLI introspection.** Startup flags (`src/cli.rs`) print information and exit
 without opening a window: `--list-themes` prints built-in themes,
@@ -2804,7 +2804,7 @@ on by default): newly pushed rows fade at the live tail in single-pane
 rendering, including full history. Foreground ink alone ramps; backgrounds
 are never veiled. Width/height reflow snaps instead of fading old rows.
 
-GPU quality / per-effect settings panel controls follow.
+The Settings panel has controls for render quality and for each effect.
 
 ### Gate Visual Effects For Readability
 
@@ -2835,7 +2835,7 @@ be **structurally unable** to harm body-text legibility by construction:
   static PNG/JPEG/WebP background images behind the grid. OdyTTY ships an original
   "Dark Waves" background **embedded into the binary** (`assets/backgrounds/`,
   selected by the `background_image = default` sentinel) and shown by default, so
-  the OdysseyOS identity is the out-of-the-box look on every install target with
+  the default look is the same on every install target with
   no external asset to resolve. The opt-out is `background_treatment = color`
   (theme background only) or `background_image = none`. Legibility is
   safe-by-construction: gradient/vignette darken is applied to the per-cell
@@ -2877,6 +2877,9 @@ OdyTTY is a Linux-first Rust application built around these primary crates:
 | `rustix` | Unix PTY and termios access |
 | `png` | PNG decoding for Kitty `f=100` |
 | `image` | PNG, JPEG, and WebP wallpaper decoding |
+| `ureq` | HTTPS client for the optional update check, with `rustls` for TLS |
+| `rfd` | Native file dialogs |
+| `zbus` | Desktop portal access for the quick terminal's global shortcut on Linux |
 
 Normal text parses fonts and reads outlines through `skrifa` behind an
 OdyTTY-owned font handle and rasterizes coverage with `ab_glyph_rasterizer`;
@@ -3456,9 +3459,8 @@ effect, and SVG text is not drawn. A refused or empty
 document leaves the monochrome fallback, and a key that fails to rasterize is
 suppressed while present in the bounded failure cache. Cache clearing permits
 a later attempt. When no named or COLR/CPAL face exists, directory discovery
-accepts a face whose only color data is an `SVG ` table. An explicit
-per-session setting is planned as a follow-up. VS15 (`U+FE0E`) forces the text
-path; VS16 (`U+FE0F`) forces the emoji path; characters with Unicode
+accepts a face whose only color data is an `SVG ` table. VS15 (`U+FE0E`)
+forces the text path; VS16 (`U+FE0F`) forces the emoji path; characters with Unicode
 `Emoji_Presentation=Yes` default to emoji; others default to text. The
 predicate must not claim whole symbol blocks: text-default Dingbats/geometric
 markers stay on the monochrome coverage/symbol fallback path.

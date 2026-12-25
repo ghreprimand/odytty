@@ -548,10 +548,11 @@ the devlog.
       font-size checks. Cold startup, the exact-geometry memory guard, scripted
       mixed-width typing and selection, and macOS/Windows scale moves are
       recorded as not measured.
-- [ ] Deferred to a later release: Windows long wrapped PowerShell prompt input
+- [x] Deferred to a later release: Windows long wrapped PowerShell prompt input
       offset and the Ctrl+Shift+N character leak (both also present in v0.15.0).
-- [ ] Deferred to a later release: automatic CJK font discovery for default
-      fonts.
+      Shipped in v0.16.0.
+- [x] Deferred to a later release: automatic CJK font discovery for default
+      fonts. Shipped in v0.17.5.
 
 ## v0.15.0: Quick Access, Local Control, File Drop, and Window Merge (published)
 

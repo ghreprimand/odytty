@@ -1,5 +1,8 @@
 # Contributing to OdyTTY
 
+The [build tools for each platform](docs/install.md#install-the-build-tools) are
+listed in the install guide.
+
 Windows source builds and tests need the explicitly staged native runtime.
 Use PowerShell 7.4 or later and .NET SDK 10.0.100 to run
 `scripts/conpty-runtime/Prepare.ps1 -Destination ./target/verified-conpty`, then
@@ -66,7 +69,7 @@ across duplicate surfaces.
 ## Project status and contributions
 
 OdyTTY is a maintainer-led project with a specific design vision (see
-[`SPEC.md`](SPEC.md) and the OdysseyOS visual identity). Contributions are welcome within
+[`SPEC.md`](SPEC.md)). Contributions are welcome within
 that vision - the project is developed in the open, and outside eyes make it
 better.
 
@@ -649,8 +652,9 @@ hard rules:
 - **Plain/fast bypass is pixel-identical.** The grayscale cell pipeline with no
   post-process must produce byte-identical output to the minimal renderer when
   the plain profile and opt-outs are selected. Pixel-smoke tests assert this.
-- **Perf-gated.** A weak adapter or a budget-exceeded frame must auto-downgrade
-  to the plain path without visual corruption or a crash.
+- **Perf-gated.** An adapter that lacks a required capability must auto-downgrade
+  to the plain path without visual corruption or a crash. A live per-frame budget
+  check is deferred design, not implemented.
 - **Readability-gated.** The minimum-contrast floor (`min_contrast`) is the
   safety net. No visual enhancement may make text less legible at the user's
   configured contrast floor. See [`docs/accessibility.md`](docs/accessibility.md) for the contrast floor,

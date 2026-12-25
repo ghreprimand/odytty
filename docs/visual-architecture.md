@@ -184,7 +184,7 @@ dedicated WGSL shader (inlined in `gpu/pipelines.rs`) and a premultiplied-alpha
 blend state (`gpu/pipeline_policy.rs`: `blend_state_for_color_glyphs`). The
 shader expands one compact quad instance per glyph, matching the mono cell
 pipeline's corner and UV interpolation contract. The atlas grows in 4-row
-increments up to a cap of 4096 slots
+increments up to a cap of 16,384 slots
 (`MAX_COLOR_GLYPH_SLOTS`).
 
 ### Shaped runs and display order

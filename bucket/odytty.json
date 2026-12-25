@@ -1,6 +1,6 @@
 {
   "version": "0.17.6",
-  "description": "A from-scratch, GPU-rendered Rust terminal emulator with an Odyssey visual identity.",
+  "description": "GPU-rendered terminal with a retro look, 145 themes and in-app settings",
   "homepage": "https://github.com/ghreprimand/odytty",
   "license": "GPL-3.0-only",
   "architecture": {

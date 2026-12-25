@@ -10,7 +10,7 @@ edition = "2024"
 # if that pin moves, this must move with it (and vice versa).
 rust-version = "1.96"
 license = "GPL-3.0-only"
-description = "A from-scratch, GPU-rendered Rust terminal emulator with an Odyssey visual identity."
+description = "GPU-rendered terminal with a retro look, 145 themes and in-app settings"
 homepage = "https://odytty.unfinished-works.com"
 repository = "https://github.com/ghreprimand/odytty"
 
@@ -256,7 +256,7 @@ license-file = ["LICENSE", "0"]
 section = "utils"
 priority = "optional"
 extended-description = """\
-GPU-rendered Rust terminal emulator with an Odyssey visual identity. Owns the \
+GPU-rendered terminal with a retro look, 145 themes and in-app settings. Owns the \
 terminal byte path from PTY allocation through escape parsing, terminal state, \
 render geometry, and GPU presentation. The host must provide GPU drivers \
 exposing either Vulkan (Mesa or a vendor ICD) or accelerated OpenGL/GLES."""
@@ -294,7 +294,7 @@ assets = [
 # Fedora package names (glibc/libgcc are present on every Fedora host). Same
 # files as the .deb; the licence texts go under /usr/share/licenses/odytty.
 [package.metadata.generate-rpm]
-summary = "GPU-rendered Rust terminal emulator with an Odyssey visual identity"
+summary = "GPU-rendered terminal with a retro look, 145 themes and in-app settings"
 auto-req = "no"
 assets = [
     { source = "target/release/odytty", dest = "/usr/bin/odytty", mode = "755" },

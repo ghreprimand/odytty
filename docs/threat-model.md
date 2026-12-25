@@ -191,16 +191,14 @@ displaying data.
   (`src/parser/machine_tests.rs`, `src/parser/segmenter_tests.rs`,
   `src/parser/params_tests.rs`, `src/parser/driver_tests.rs`); three
   deterministic protocol fuzzers with a configurable iteration budget and a
-  deep tier behind an ignore attribute (`tests/protocol_fuzz.rs`).
-- **Planned fuzz target:** a coverage-guided target over the segmenter and
-  machine pair with a retained public corpus, asserting no panic, bounded
-  allocation, and identical final state for whole versus split feeds. The
-  existing deterministic fuzzers are seed-driven, not coverage-guided; this is
-  the gap.
+  deep tier behind an ignore attribute (`tests/protocol_fuzz.rs`); and two
+  coverage-guided targets, `parser_dispatch` and `terminal_stream`
+  (`fuzz/parser_graphics/`), which compare whole and split feeds from a retained
+  public corpus.
 - **Residual risk:** the deterministic fuzzers explore a structured space, so
-  coverage is shaped by their generators. Until coverage-guided fuzzing with a
-  retained corpus exists, unexplored transition combinations cannot be ruled
-  out. Sustained maximum-rate output is bounded per-payload but not
+  coverage is shaped by their generators, and the coverage-guided targets run
+  for a bounded time each week. Unexplored transition combinations cannot be
+  ruled out. Sustained maximum-rate output is bounded per-payload but not
   rate-limited overall; a fast producer can keep the parser busy indefinitely,
   which is a responsiveness concern rather than a memory one.
 
@@ -327,11 +325,10 @@ attacker-chosen bytes to process execution.
 - **Existing tests:** `src/core/kitty_tests.rs`,
   `src/core/kitty_delete_tests.rs`, `src/core/graphics_tests.rs`,
   `src/graphics/sixel_tests.rs`, `src/graphics/store_tests.rs`,
-  `src/graphics/placement_tests.rs`, and a graphics fuzz suite
-  (`src/core/graphics_fuzz_tests.rs`).
-- **Planned fuzz target:** a coverage-guided target over the graphics envelope
-  and Sixel decoder with a retained public corpus, bounded allocation, and
-  deterministic crash reproduction.
+  `src/graphics/placement_tests.rs`, a graphics fuzz suite
+  (`src/core/graphics_fuzz_tests.rs`), and two coverage-guided targets with a
+  retained public corpus, `kitty_graphics` and `sixel_decode`
+  (`fuzz/parser_graphics/`).
 - **Residual risk:** the 96 MiB pending bound is generous. A stream that
   repeatedly approaches it produces sustained allocation churn without ever
   tripping a cap.
@@ -1346,10 +1343,10 @@ behavior, and a Linux or macOS result is never a substitute for a Windows one.
 
 | Boundary | Present today | Planned coverage-guided target |
 | --- | --- | --- |
-| B1 parser and UTF-8 | transition oracle, split-feed corpus, three deterministic fuzzers | segmenter and machine pair, retained public corpus |
+| B1 parser and UTF-8 | transition oracle, split-feed corpus, three deterministic fuzzers, coverage-guided `parser_dispatch` and `terminal_stream` | none open |
 | B2 clipboard sequences | screen and native policy tests | reached through the operating-system-command arm of B1 |
 | B3 hyperlinks and openers | allowlist and three-platform argv tests | URI plus argv construction |
-| B4 inline graphics | protocol, delete, store, placement, Sixel suites, graphics fuzz | graphics envelope and Sixel decoder |
+| B4 inline graphics | protocol, delete, store, placement, Sixel suites, graphics fuzz, coverage-guided `kitty_graphics` and `sixel_decode` | none open |
 | B5 named and shared memory | transport validation tests | transport name validation |
 | B6 file transports | path, symlink, marker, cap tests | path validation including Windows forms |
 | B7 image decoding | decode-bound tests | malformed-encoding corpus |
@@ -1458,11 +1455,14 @@ tests. Each closure carries its own tests and sibling-path sweep.
 
 ### Finding E - Windows file transports reject final-component reparse points
 
-- **Anchor:** `read_regular_file` in `src/core/kitty_transport.rs` opens the
-  final component with `FILE_FLAG_OPEN_REPARSE_POINT` on Windows, then rejects
-  the opened handle when `FILE_ATTRIBUTE_REPARSE_POINT` is present. Unix keeps
-  its `O_NOFOLLOW | O_NONBLOCK` descriptor boundary. `validate_path` separately
-  canonicalizes and allowlists the parent directory on every platform.
+- **Anchors:** in `src/core/kitty_transport.rs`, `open_admitted` opens the final
+  component with `FILE_FLAG_OPEN_REPARSE_POINT` on Windows and verifies where
+  the opened handle is, and `read_opened_file` rejects it when
+  `FILE_ATTRIBUTE_REPARSE_POINT` is present. Unix keeps its
+  `O_NOFOLLOW | O_NONBLOCK` descriptor boundary. `admit_path` separately
+  canonicalizes and allowlists the parent directory on every platform; on Unix
+  it also opens that directory without following any link, and the file is
+  opened relative to it.
 - **Scope demonstrated:** a `cfg(windows)` integration test constructs a real
   file symlink inside the platform temporary directory, drives it through the
   public Kitty graphics surface, and requires the `symlink-rejected` response,

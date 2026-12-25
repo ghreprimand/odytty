@@ -11,7 +11,7 @@
 //!                    reproducible builds, else the wall clock at build time.
 //!   ODYTTY_TARGET    the target triple (from cargo's TARGET env).
 //!
-//! No external crates: this must build offline (the AUR/Odyssey source builds
+//! No external crates: this must build offline (the AUR and other packaged source builds
 //! run with --frozen/--locked and no network). It must ALSO build cleanly from
 //! the `git archive` release tarball, which has NO `.git` directory - in that
 //! case the live git lookup returns None and the SHA comes from the

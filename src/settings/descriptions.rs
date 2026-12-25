@@ -92,11 +92,11 @@ pub const SCROLL_DRAG_SPEED_DESC: &str = "Drag autoscroll speed: when you drag a
      (capped so it never runs away); legacy holds a steady one row per step. \
      Affects local selection only. Default ramp.";
 
-pub const BLOOM_DESC: &str = "Bloom: HDR phosphor glow over bright cells. On in the Odyssey ambient \
-     default and pixel-identical to the plain renderer when off. Requires a GPU with filterable \
+pub const BLOOM_DESC: &str = "Bloom: HDR phosphor glow over bright cells. On in the default \
+     look and pixel-identical to the plain renderer when off. Requires a GPU with filterable \
      Rgba16Float render targets; unsupported adapters silently use the plain path.";
-pub const BLOOM_THRESHOLD_DESC: &str = "Bloom threshold: luminance level above which text begins to glow. The default is \
-     0.7 for the Odyssey ambient baseline; lower values glow more text, higher values reserve \
+pub const BLOOM_THRESHOLD_DESC: &str = "Bloom threshold: luminance level above which text begins to glow. The default \
+     look uses 0.7; lower values glow more text, higher values reserve \
      bloom for brighter elements.";
 pub const BLOOM_INTENSITY_DESC: &str = "Bloom intensity: additive glow strength. Accepts 0.0–1.0; 0.0 emits no \
      glow, 0.7 is the ambient default, and the cap keeps bloom bounded.";
@@ -106,7 +106,7 @@ pub const BLOOM_RADIUS_DESC: &str = "Bloom radius: blur spread in half-resolutio
 pub const RETRO_DESC: &str = "Retro preset: one-switch stronger phosphor look. When on, bloom and CRT use a tuned \
      high-visibility profile without overwriting the individual knobs. The plain renderer \
      profile still bypasses it.";
-pub const CRT_DESC: &str = "CRT profile: post-process scanlines plus vignette. On in the Odyssey ambient default \
+pub const CRT_DESC: &str = "CRT profile: post-process scanlines plus vignette. On in the default look \
      and pixel-identical to the plain renderer when off. Requires the same adapter support \
      as bloom; unsupported adapters silently use the plain path.";
 pub const CRT_SCANLINE_INTENSITY_DESC: &str = "CRT scanline intensity: bounded multiplicative dimming for the dark part of each \

@@ -193,7 +193,8 @@ touch the real filesystem - this is enforced structurally: `src/paths/` has no
 **Hover-time, not per-frame.** The expensive part (a `stat`) happens only when
 the pointer is over a candidate span (Phase 7), gated behind the
 `interactive_paths` setting. There is no per-frame full-scrollback scan; the
-detector runs on the single hovered line on demand. This mirrors the OSC 8
+detector runs on demand on the hovered line only, joined across its soft wraps
+within a bound on each side of the pointer row since v0.17.6. This mirrors the OSC 8
 hyperlink hover path the wiring will reuse.
 
 ### Hover affordance: hand cursor + armed `Ctrl`-hover underline

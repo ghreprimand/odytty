@@ -12,7 +12,7 @@
 # formula is the fallback for arches the prebuilt arm64 cask does not target.
 # The `.app` bundle is the cask's job; the formula ships only the CLI binary.
 class Odytty < Formula
-  desc "Reliable, GPU-rendered terminal emulator with an OdysseyOS visual identity"
+  desc "GPU-rendered terminal with a retro look, 145 themes and in-app settings"
   homepage "https://github.com/ghreprimand/odytty"
   url "https://github.com/ghreprimand/odytty/releases/download/v0.8.1/odytty-0.8.1.tar.gz"
   sha256 "c2cfeb1cdd8d66dbe6b21796e848ab9891e06e502a19980578de0fb3d3ac8f6a"

@@ -122,7 +122,7 @@ classes or OSes are never pooled. Missing metrics are explicitly unmeasured.
 ## Platform and apparatus limits
 
 Linux baseline class: x86_64 desktop, AMD Ryzen 9 9950X3D, 16 physical and
-32 logical cores, 64-128 GiB RAM, SSD storage, OdysseyOS 1.0, Linux 7.2,
+32 logical cores, 64-128 GiB RAM, SSD storage, a source-built Linux system, Linux 7.2,
 native execution. The CPU-only harness creates no window or GPU device.
 No compositor, refresh rate or GPU latency claim follows from these samples.
 

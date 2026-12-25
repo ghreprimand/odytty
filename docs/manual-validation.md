@@ -126,6 +126,12 @@ cargo build --release --locked
 Get-FileHash .\target\release\odytty.exe -Algorithm SHA256
 ```
 
+Before the build, set `$env:RUSTFLAGS` as in
+[Build the binary](install.md#build-the-binary), so that the executable matches
+the release. A source build on Windows also needs the
+[console runtime](install.md#prepare-the-windows-console-runtime) beside the
+executable. Without it the window cannot start a shell.
+
 After the window opens, compare the commit shown by About or Copy diagnostics
 with the recorded full commit. A mismatch is `FAIL`.
 

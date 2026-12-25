@@ -205,9 +205,10 @@ This matrix is the same support statement carried by [`docs/features.md`](featur
   cell's left edge, so strokes connect only when the text font's joining forms
   advance exactly one cell, as in a monospace face; a proportional face loaded
   through the `font` path setting, which is not checked for monospace, draws
-  gaps between joined letters. When the active text font has no Arabic
-  coverage, the shaper emits no overlay and the ordinary per-cell path remains
-  (no invented tofu).
+  gaps between joined letters. When the active text font does not map a run's
+  letters, the run joins from the fallback face that maps them all. When no face
+  does, the shaper emits no overlay and the ordinary per-cell path remains (no
+  invented tofu).
 - **Arabic harakat inside joining runs.** An Arabic joining letter whose
   retained marks are all Arabic harakat (the Arabic and Arabic Extended-A
   nonspacing marks, except U+08CA through U+08D2, which the shaping engine's
@@ -242,9 +243,9 @@ This matrix is the same support statement carried by [`docs/features.md`](featur
   font's mark offsets, as does the Mongolian vowel separator, which the
   terminal keeps with its preceding letter; an Inherited mark or a mark of
   another script keeps that cell on the per-cell path and splits the run.
-  Mongolian is drawn horizontally only. As for Arabic, only the text font
-  shapes the run: when it does not map a letter or mark, that cell keeps the
-  per-cell fallback glyph. Licensed Noto subsets with HarfBuzz 14.5.1
+  Mongolian is drawn horizontally only. As for Arabic, a run whose letters the
+  text font does not map joins from the fallback face that maps them all; when
+  no face does, its cells keep the per-cell path. Licensed Noto subsets with HarfBuzz 14.5.1
   references (`tests/fixtures/fonts/s5b/joining` and `joining-ltr`) pin
   every glyph and mark offset of 38 project-authored runs in both layouts.
   Explicit-mode paragraphs draw these scripts cell by cell, as they do

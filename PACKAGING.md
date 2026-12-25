@@ -13,7 +13,7 @@ and preserve the public release contract.
 - [Publish Arch And AUR Packages](#publish-arch-and-aur-packages)
 - [Package Windows](#package-windows)
 - [Register Default-Terminal Integration](#register-default-terminal-integration)
-- [Package Odyssey And LFS](#package-odyssey-and-lfs)
+- [Build A Pacman Package From Source](#build-a-pacman-package-from-source)
 
 ## Release Contract
 
@@ -274,7 +274,16 @@ LICENSE
 NOTICE
 THIRD-PARTY-LICENSES
 licenses/fonts/<font set>/<licence files>
+licenses/conpty/<Microsoft notices and runtime-manifest.json>
+runtime/conpty/<runtime version>/<Microsoft console runtime files>
 ```
+
+The `runtime/` folder is required: OdyTTY refuses to open a terminal when those
+files are missing or changed. `scripts/conpty-runtime/Prepare.ps1` downloads and
+verifies them, and `scripts/conpty-runtime/Package.ps1` stages them with their
+notices and writes the zip. The
+[source build guide](docs/install.md#prepare-the-windows-console-runtime) shows
+the same steps for a local build.
 
 The font licence files are the paths in `dist/font-licenses.txt`: the fonts are
 embedded in the binary, and their licences require the notices to accompany
@@ -391,17 +400,19 @@ Do not silently set OdyTTY as the user's default terminal in package install
 scripts. Register it as an available terminal where the target distribution has
 a standard mechanism, then let the user choose it.
 
-## Package Odyssey And LFS
+<a id="package-odyssey-and-lfs"></a>
 
-On Odyssey, package OdyTTY as a normal source-build PKGBUILD in the
-distribution's PKGBUILD tree, then build it with:
+## Build A Pacman Package From Source
+
+On a system that uses pacman, package OdyTTY as a normal source-build PKGBUILD,
+then build and install it with:
 
 ```sh
-odyssey-build
+makepkg -si
 ```
 
 Pacman then owns `/usr/bin/odytty` and the desktop entry, producing a versioned
 install such as `odytty <version>-1`.
 
-See [`docs/install.md`](docs/install.md) for a concrete Odyssey PKGBUILD
-example and default-terminal notes.
+See the [install guide](docs/install.md#build-a-pacman-package-from-source) for
+an example PKGBUILD, and its [default-terminal notes](docs/install.md#default-terminal).

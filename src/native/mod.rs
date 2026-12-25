@@ -23,7 +23,7 @@
 //! [`crate::input`] encoder), and the layer now carries the shipped feature set
 //! -- panes/splits, workspaces, session attach/detach and the unified Session
 //! Navigator, the connection manager, profile manager, theme builder, replay,
-//! and the Odyssey visual treatments (bloom/CRT post-processing in `gpu/post.rs`,
+//! and the visual treatments (bloom/CRT post-processing in `gpu/post.rs`,
 //! cursor trail/streak, new-row fade, scroll and graphics animation). The
 //! per-submodule doc comments below are the authoritative description of each
 //! piece.
@@ -31,7 +31,7 @@
 //! ## Ownership split
 //!
 //! The native app keeps the owned terminal core (`crate::core`) separate from
-//! windowing, GPU rendering, and the Odyssey visual layer:
+//! windowing, GPU rendering, and the visual layer:
 //!
 //! - **Event loop** - `winit` owns the OS window, input events, and resize.
 //! - **GPU surface/device** - `wgpu` owns the surface, device, queue, and swap

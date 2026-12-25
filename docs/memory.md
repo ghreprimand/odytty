@@ -757,10 +757,11 @@ revision currently rebuilds the texture from the complete bitmap. Removing
 them safely requires a different upload architecture, while the measured
 ordinary saving is too small to explain the resident-memory gap.
 
-The color atlas also stays grow-only. Its 4,096-slot ceiling bounds logical
-content, and the measured pressure case reaches 6.528 MB across its CPU bitmap
-and GPU texture. Adding eviction would add rerasterization and UV-lifetime risk
-without addressing the dominant observed term.
+The color atlas also stays grow-only. Its slot ceiling (4,096 when this survey
+ran, 16,384 now) bounds logical content, and the measured pressure case reaches
+6.528 MB across its CPU bitmap and GPU texture. Adding eviction would add
+rerasterization and UV-lifetime risk without addressing the dominant observed
+term.
 
 That pressure run did find a different defect. Linux runtime fallback cached
 each codepoint's outcome but reparsed and retained another copy of the same
