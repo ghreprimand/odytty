@@ -70,8 +70,9 @@ use a same-directory temporary file plus rename.
 
 ## Settings Reference
 
-All settings except `native_autoclose_ms` are live-reloadable when their
-environment variable was not set at startup.
+Settings are live-reloadable when their environment variable was not set at
+startup, with two exceptions that apply only at the next launch:
+`native_autoclose_ms`, and `quick_terminal` with every `quick_terminal_*` key.
 
 | Config key | Environment variable | Values | Default |
 | --- | --- | --- | --- |
@@ -533,6 +534,7 @@ one-shot actions, rate limits, expiry, and platform behavior.
   own the wheel - their report carries direction, not magnitude - so the
   multiplier does not apply there, and continuous (touchpad pixel) deltas are
   never multiplied.
+
 ### Choose Cursor And Background Behavior
 
 - Fresh profiles use `cursor_style = block` and `cursor_blink = on`. `auto`
@@ -664,10 +666,11 @@ For a one-off/dev override, pass the same list through `ODYTTY_KEYBINDS`; env
 wins for that session.
 
 Chord modifiers are `ctrl`, `shift`, `alt`, and `super`. The key may be any
-single printable ASCII character except `+` and `=`, the word `comma`,
-`f1`-`f24`, or a named key: `pageup`, `pagedown`, `home`, `end`, `enter`, `esc`,
-`backspace`, `delete`, `insert`, `tab`, `space`, `up`, `down`, `left`, or
-`right`.
+single character except whitespace, `+`, and `=`, including non-Latin letters;
+the word `comma`; `f1`-`f24`; or a named key: `pageup`, `pagedown`, `home`,
+`end`, `enter`, `esc`, `backspace`, `delete`, `insert`, `tab`, `space`, `up`,
+`down`, `left`, or `right`. See [Chord grammar](keybindings.md#chord-grammar)
+for the modifier aliases and the keys that need a modifier.
 
 The in-app keybinding editor is opened from the Settings panel's Keybindings
 row. It covers every bindable action - the core workflow actions plus the
@@ -908,7 +911,7 @@ selected, `Ctrl+C` **copies the selection and clears it**; when nothing is
 selected, `Ctrl+C` still sends the interrupt signal (`^C`). Set
 `smart_ctrl_c = off` (or `ODYTTY_SMART_CTRL_C=off`) to restore the plain
 terminal behavior where `Ctrl+C` always sends the interrupt. The toggle is in the
-Settings panel's Clipboard section, where its value reads `copy-or-interrupt`
+Settings panel's Input section, where its value reads `copy-or-interrupt`
 verbatim.
 
 To still send an interrupt while text is selected, press `Esc` first (which
@@ -1056,10 +1059,10 @@ by content (magic-byte sniff), not by trusting the file name. It is gated by the
 master `interactive_paths` setting plus `interactive_paths_image_inline`
 (default `on`): with the master gate on and `interactive_paths_image_inline =
 on`, platform-modifier clicking a resolved `.png`/`.jpg`/`.jpeg`/`.webp` span
-opens the in-app viewer and the **Open in OdyTTY** menu item appears. Set
-`interactive_paths_image_inline = off` to route image paths to the external
-default app (the same platform-opener path as any other file) instead of the
-in-app lightbox.
+opens the in-app viewer. Set `interactive_paths_image_inline = off` to route
+that click to the external default app (the same platform-opener path as any
+other file) instead of the in-app lightbox. The **Open in OdyTTY** menu item
+stays available either way.
 
 With the master gate off there is no image detection and no menu item at all.
 

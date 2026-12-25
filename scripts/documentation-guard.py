@@ -12,6 +12,7 @@ VERSION = r"[0-9]+\.[0-9]+\.[0-9]+"
 LOCKFILES = ("Cargo.lock", "fuzz/parser_graphics/Cargo.lock")
 APPSTREAM = "dist/linux/io.unfinished_works.odytty.metainfo.xml"
 ROADMAP = "docs/full-build-roadmap.md"
+GAPS = "docs/features.md"  # The known-gaps list; the README links to it.
 
 
 def lockfile_version(text: str, name: str) -> str:
@@ -56,18 +57,18 @@ def version_section(todo: str, version: str, state: str) -> str:
     return section
 
 
-def known_gaps(readme: str) -> list[str]:
+def known_gaps(text: str) -> list[str]:
     """Return each known-gap entry: the sentence after the phrase and every
     item of a bulleted list that follows it."""
     entries = []
-    for match in re.finditer(r"Known gaps include\s*([^.:]*)([.:])", readme, re.I):
+    for match in re.finditer(r"Known gaps include\s*([^.:]*)([.:])", text, re.I):
         lead = match[1].strip()
         if match[2] == ".":
             entries.append(lead)
             continue
         if lead and not re.fullmatch(r"the following|these", lead, re.I):
             entries.append(lead)
-        rest = readme[match.end():].lstrip("\n")
+        rest = text[match.end():].lstrip("\n")
         item = None
         for line in rest.splitlines():
             bullet = re.match(r"^\s*[-*]\s+(.*)$", line)
@@ -105,9 +106,11 @@ def check(root: Path, release_version: str | None = None) -> None:
         raise ValueError("published release notes: version heading mismatch")
     # Narrow regression for listing the entire shipped profile feature as absent.
     if tuple(map(int, published.split('.'))) >= (0, 14, 0):
-        for gaps in known_gaps(docs["README.md"]):
-            if re.search(r"(?:^|[,;])\s*(?:named\s+)?(?:launch\s+)?profiles\s*(?:[,;]|$)", gaps, re.I):
-                raise ValueError("README.md: profiles cannot be listed wholesale as a known gap")
+        gap_docs = {"README.md": docs["README.md"], GAPS: read(root, GAPS)}
+        for name, content in gap_docs.items():
+            for gaps in known_gaps(content):
+                if re.search(r"(?:^|[,;])\s*(?:named\s+)?(?:launch\s+)?profiles\s*(?:[,;]|$)", gaps, re.I):
+                    raise ValueError(f"{name}: profiles cannot be listed wholesale as a known gap")
     if release_version is not None:
         if not re.fullmatch(VERSION, release_version):
             raise ValueError("release version must have the form X.Y.Z")

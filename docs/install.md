@@ -9,15 +9,15 @@ OdyTTY ships as a versioned release. Each release provides:
 - an **AUR** package (`odytty`) for Arch-family systems;
 - a prebuilt **macOS** `.app` zip for Apple Silicon (ad-hoc signed) plus a Homebrew tap;
 - an unsigned Windows x86_64 portable **zip**;
-- source-build instructions for Odyssey/LFS and other developer systems;
+- source-build instructions for every platform;
 - a desktop entry, AppStream metadata, and icon installed into Freedesktop
   locations.
 
 Pick by system: on Linux the one-line installer picks a native `.deb` or `.rpm`
 for you (with the AppImage as a no-install single-file fallback and the AUR
 package on Arch-family systems), Homebrew on macOS, Scoop (or a direct zip
-download) on Windows, and a pacman-tracked source package on Odyssey itself so
-the install is versioned, owned, removable, and visible to Odyssey-Mon.
+download) on Windows. To compile OdyTTY yourself on any platform, follow
+[Build From Source](#build-from-source-1).
 
 ## Contents
 
@@ -29,7 +29,7 @@ the install is versioned, owned, removable, and visible to Odyssey-Mon.
 - [Linux](#linux)
   - [Installer and verified manual download](#installer-and-verified-manual-download)
   - [.deb (Debian, Ubuntu, Mint, Pop)](#deb-debian-ubuntu-mint-pop)
-  - [.rpm (Fedora, RHEL, openSUSE, best-effort)](#rpm-fedora-rhel-opensuse-best-effort)
+  - [.rpm (Fedora, RHEL, best-effort)](#rpm-fedora-rhel-best-effort)
   - [Binary tarball (portable prebuilt)](#binary-tarball-portable-prebuilt)
   - [AppImage (x86_64)](#appimage-x86_64)
   - [Arch Linux (AUR)](#arch-linux-aur)
@@ -46,12 +46,17 @@ the install is versioned, owned, removable, and visible to Odyssey-Mon.
   - [Windows scope](#windows-scope)
   - [Updating](#updating-2)
 - [Build From Source](#build-from-source-1)
+  - [Install the build tools](#install-the-build-tools)
+  - [Get the source](#get-the-source)
+  - [Build the binary](#build-the-binary)
+  - [Install what you built](#install-what-you-built)
+  - [User-Local Install](#user-local-install)
+  - [System Install](#system-install)
+  - [Update a source build](#update-a-source-build)
+  - [Generic Versioned User Install](#generic-versioned-user-install)
+  - [Build A Pacman Package From Source](#build-a-pacman-package-from-source)
 - [Command-Line Surface](#command-line-surface)
 - [Configuration Files](#configuration-files)
-- [User-Local Install](#user-local-install)
-- [System Install](#system-install)
-- [Generic Versioned User Install](#generic-versioned-user-install)
-- [Odyssey/LFS Versioned Install](#odysseylfs-versioned-install)
 - [What The Desktop Entry Does](#what-the-desktop-entry-does)
 - [Terminfo](#terminfo)
 - [Default Terminal](#default-terminal)
@@ -180,8 +185,11 @@ Neither the checksum-manifest signature nor the provenance attestation replaces
 operating-system code signing, and you will still see a warning on first launch:
 
 - **macOS:** the app is ad-hoc signed, not Developer ID signed or notarized.
-  Gatekeeper refuses it on first launch; right-click the app and choose Open
-  (or clear the quarantine attribute) to run it.
+  Gatekeeper refuses a downloaded copy on first launch. Clear the quarantine
+  attribute as shown in [Direct .app zip download](#direct-app-zip-download).
+  Or try to open the app once, then open System Settings, Privacy & Security,
+  and choose Open Anyway. On macOS 14 and earlier, right-click the app and
+  choose Open. The Homebrew cask clears the attribute for you.
 - **Windows:** the executable has no Authenticode signature. SmartScreen shows
   an unknown-publisher warning; choose "More info" and then "Run anyway".
 - **Linux:** no platform signing authority is involved, so the manifest
@@ -228,6 +236,8 @@ Indic, Southeast Asian, Hebrew and Arabic text needs an installed font that
 covers those scripts, such as the distribution's Noto packages; OdyTTY finds it
 through fontconfig.
 
+<a id="version-pinned-installer-recommended"></a>
+
 ### Installer and verified manual download
 
 Install or update with one command - the same command does both, in any shell
@@ -238,11 +248,12 @@ curl -fsSL https://raw.githubusercontent.com/ghreprimand/odytty/master/dist/inst
 ```
 
 The script chooses a native `.deb` when apt-get is available, a native `.rpm` on
-dnf, zypper or rpm systems, or the portable binary tarball otherwise (including a system
+dnf or other rpm systems, or the portable binary tarball otherwise (including a system
 that has dpkg but not apt-get), and authenticates
 `SHA256SUMS` with the pinned release key before installing. Verification is
 automatic: if `minisign` is missing the script installs it from your package
-manager (`pacman`, `apt`, `dnf`, or `zypper`) first. Append ` -s -- --dry-run` to
+manager (`pacman`, `apt`, `dnf`, or `zypper`) first. Two systems need another
+step: see [Ubuntu 22.04](#ubuntu-2204) and [openSUSE](#opensuse) below. Append ` -s -- --dry-run` to
 preview the plan, or ` -s -- --insecure-skip-signature` to skip verification.
 
 **Prefer to review the installer before running it?** Download, verify, and run
@@ -299,6 +310,33 @@ installing. A missing entry fails verification even if other downloaded files
 match the manifest.
 Stop if any command fails.
 
+#### Ubuntu 22.04
+
+Ubuntu 22.04 has no `minisign` package, so the installer stops with "minisign is
+required" and installs nothing. Install the official Minisign build once, then
+run the install command again:
+
+```sh
+curl -fLO https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-linux.tar.gz &&
+echo '9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73  minisign-0.12-linux.tar.gz' | sha256sum -c - &&
+tar -xzf minisign-0.12-linux.tar.gz &&
+sudo install -Dm755 minisign-linux/x86_64/minisign /usr/local/bin/minisign
+```
+
+Ubuntu 24.04 and later have the package, and need no extra step.
+
+#### openSUSE
+
+The `.rpm` does not install on openSUSE, because its dependencies have Fedora
+package names: Leap stops at `libxkbcommon` and Tumbleweed at `freetype`. The
+one-line installer uses the same package, so it stops there too. Install the
+needed packages, then follow
+[Binary tarball](#binary-tarball-portable-prebuilt), which also covers updates:
+
+```sh
+sudo zypper install minisign fontconfig
+```
+
 ### .deb (Debian, Ubuntu, Mint, Pop)
 
 Download the always-latest `.deb` alias and its checksums, verify, and install
@@ -317,7 +355,9 @@ The package installs the binary, desktop entry, AppStream metadata, and icons
 under dpkg ownership. OdyTTY does not publish an apt repository, so update by
 re-running the download-and-install above or the one-line installer.
 
-### .rpm (Fedora, RHEL, openSUSE, best-effort)
+<a id="rpm-fedora-rhel-opensuse-best-effort"></a>
+
+### .rpm (Fedora, RHEL, best-effort)
 
 Download the always-latest `.rpm` alias, verify, and install with dnf:
 
@@ -334,9 +374,10 @@ Like the AppImage, the `.rpm` is a best-effort artifact: it is cross-built on
 Ubuntu and its metadata is validated in CI, but it is not tested on every RPM
 distribution. Its declared dependencies use Fedora package names, and plain
 `rpm` resolves none, so a host without dnf may need to install the libraries
-itself. The one-line installer hands the package to dnf, then zypper, then
-`rpm -Uvh`. If it does not install cleanly on your system, use the binary
-tarball or build from source.
+itself. The one-line installer uses dnf, or `rpm -Uvh` on a system without dnf
+or zypper. If the package does not install cleanly on your system, use the
+binary tarball or build from source. It does not install on openSUSE: use the
+binary tarball there, as shown in [openSUSE](#opensuse).
 
 ### Binary tarball (portable prebuilt)
 
@@ -503,13 +544,17 @@ OdyTTY can also tell you when a newer release exists; see
 Use the same method that installed OdyTTY. The stable download aliases always
 point at the newest release.
 
-**Version-pinned installer.** Download and authenticate the newer release's
-installer as above, then run it. The script downloads, signature-verifies, and
-installs the chosen artifact for the detected system:
+**One-line installer.** Run the same command again. It installs the latest
+release over the old one:
 
 ```sh
-bash "odytty-${version}-install.sh"
+curl -fsSL https://raw.githubusercontent.com/ghreprimand/odytty/master/dist/install.sh | bash
 ```
+
+**Verified installer.** Paste the whole verified block from
+[Installer and verified manual download](#installer-and-verified-manual-download)
+again. It looks up the latest release, authenticates that release's installer,
+and runs it.
 
 **Direct `.deb`.** OdyTTY does not publish an apt repository, so `apt upgrade`
 cannot discover a new release. Repeat the verified download and install:
@@ -583,14 +628,7 @@ awk '$2 == "odytty-x86_64.AppImage"' SHA256SUMS | sha256sum -c - &&
 chmod +x odytty-x86_64.AppImage
 ```
 
-**Source build.** A release archive is a fixed snapshot; download the newest
-source archive into a new directory. A git checkout can instead run
-`git pull --ff-only`. Then rebuild and repeat the same
-[user-local](#user-local-install) or [system](#system-install) installation:
-
-```sh
-cargo build --release --locked
-```
+**Source build.** See [Update a source build](#update-a-source-build).
 
 ## macOS (Apple Silicon)
 
@@ -675,7 +713,22 @@ brew update
 brew upgrade --cask odytty
 ```
 
-- **Source formula:** `brew upgrade odytty`
+**Source formula:** if you installed the formula instead of the cask:
+
+```sh
+brew update
+brew upgrade odytty
+```
+
+**Direct zip:** quit OdyTTY, delete the old app with the command below, then
+repeat the [direct download](#direct-app-zip-download). The old app has to go
+first because `mv` does not replace an existing app folder:
+
+```sh
+rm -rf /Applications/OdyTTY.app
+```
+
+**Source build:** see [Update a source build](#update-a-source-build).
 
 The scoped commands update only OdyTTY; a plain `brew upgrade` refreshes
 everything Homebrew manages.
@@ -707,12 +760,21 @@ only needed for a direct (non-brew) zip download.
 
 ### Build from source
 
-A source build works with the standard Rust toolchain
-([rustup](https://rustup.rs)) and the Xcode Command Line Tools. Both Apple
-Silicon and Intel are supported through the target Cargo selects natively:
+The shortest source build is the Homebrew formula, which also works on Intel
+Macs. It downloads the release source, compiles it, and installs the `odytty`
+command without an app icon:
 
 ```sh
-xcode-select --install   # once, if the Command Line Tools are not installed
+brew install ghreprimand/odytty/odytty
+```
+
+To build by hand, first
+[install the build tools](#install-the-build-tools) (Rust 1.96 or later and the
+Xcode Command Line Tools) and [get the source](#get-the-source). Both Apple
+Silicon and Intel are supported through the target Cargo selects natively. From
+the source directory:
+
+```sh
 cargo build --release --locked
 ./target/release/odytty
 ```
@@ -725,6 +787,7 @@ version=$(./target/release/odytty --version | awk '{print $2}')
 mkdir -p dist/build
 cp target/release/odytty dist/build/odytty
 bash dist/macos/make-app.sh "$version"
+rm -rf /Applications/OdyTTY.app
 cp -R dist/build/OdyTTY.app /Applications/
 ```
 
@@ -768,6 +831,12 @@ rights). If you don't already have it, install it once in PowerShell:
 ```powershell
 Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
 Invoke-RestMethod -Uri https://get.scoop.sh | Invoke-Expression
+```
+
+Scoop needs Git to add a bucket. Install it once if you do not have it:
+
+```powershell
+scoop install git
 ```
 
 Then add the in-repo bucket and install:
@@ -883,13 +952,100 @@ scoop update
 scoop update odytty
 ```
 
-- **Portable zip:** re-download the always-latest `odytty-windows-x86_64.zip`, re-verify the hash against `SHA256SUMS`, close all OdyTTY sessions, extract into a fresh directory, and replace the complete old package folder. Keep `runtime/` and `licenses/` beside `odytty.exe`; copying only the executable is insufficient.
+Run them as two commands: Windows PowerShell 5.1 does not accept `&&` between
+commands.
+
+**Portable zip:**
+
+1. Close every OdyTTY window.
+2. Rename or delete the old `odytty` folder.
+3. Run the [portable zip](#portable-zip) block again. It downloads the latest
+   zip, checks its signature and hash, and extracts the complete folder.
+
+Always replace the whole folder. `runtime/` and `licenses/` must stay beside
+`odytty.exe`, so copying only the executable is not enough. Settings are kept,
+because they live in `%APPDATA%\odytty\`.
+
+**Source build:** see [Update a source build](#update-a-source-build).
 
 ## Build From Source
 
-From outside a source checkout, install Minisign as described in
+Follow these steps in order: install the build tools, get the source, build it,
+then install the result. The first build compiles every dependency, so it takes
+several minutes.
+
+### Install the build tools
+
+Every platform needs **Rust 1.96 or later** and a **C compiler**. The C compiler
+builds `ring`, the cryptography library behind the optional update check.
+
+1. Install the packages for your platform.
+
+   Debian or Ubuntu:
+
+   ```sh
+   sudo apt install build-essential curl git pkg-config libfontconfig1-dev libfreetype6-dev
+   ```
+
+   Fedora:
+
+   ```sh
+   sudo dnf install gcc curl git pkgconf-pkg-config fontconfig-devel freetype-devel
+   ```
+
+   Arch:
+
+   ```sh
+   sudo pacman -S --needed base-devel curl git fontconfig freetype2
+   ```
+
+   macOS (the Xcode Command Line Tools contain the compiler and Git):
+
+   ```sh
+   xcode-select --install
+   ```
+
+   Windows: install [Git](https://git-scm.com/downloads/win) and the
+   [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/)
+   with the **Desktop development with C++** workload. The
+   [Windows runtime step](#prepare-the-windows-console-runtime) also needs
+   PowerShell 7.4 or later and .NET SDK 10.0.100.
+
+2. Install Rust with [rustup](https://rustup.rs). On Windows, download and run
+   `rustup-init.exe` from that page. On Linux and macOS:
+
+   ```sh
+   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+   ```
+
+3. Open a new terminal so that it finds `cargo`.
+
+The source tree pins Rust 1.96.0, and rustup downloads that version by itself
+on the first build. A distribution's own Rust package works if it is 1.96 or
+later.
+
+On Linux, FreeType, Fontconfig, and `pkg-config` are needed because the Wayland
+title-bar text backend links those two libraries. macOS and Windows need no
+other libraries. A build without the update check
+(`cargo build --release --locked --no-default-features --features bundled-symbols-font`)
+does not compile `ring`.
+
+### Get the source
+
+**With Git** (the easiest to update). This checks out the latest release:
+
+```sh
+git clone https://github.com/ghreprimand/odytty.git
+cd odytty
+git checkout "$(git describe --tags --abbrev=0 --match 'v*' origin/master)"
+```
+
+Leave out the last line to build the development version instead. The `git
+checkout` line needs a Unix shell or PowerShell.
+
+**As a signed release archive.** Install Minisign as described in
 [signed download verification](#verify-a-signed-release-download), then download
-and authenticate the always-latest release archive:
+and authenticate the always-latest source archive on Linux:
 
 ```sh
 workdir=$(mktemp -d "${TMPDIR:-/tmp}/odytty-install.XXXXXX") &&
@@ -904,25 +1060,39 @@ cd odytty-*/
 ```
 
 On macOS, use
-`grep " odytty.tar.gz$" SHA256SUMS | shasum -a 256 -c -` for the verification
+`grep " odytty.tar.gz$" SHA256SUMS | shasum -a 256 -c - &&` for the verification
 line.
 
-On Linux, the Wayland title-bar text backend links FreeType and Fontconfig
-through `pkg-config`, so install their development packages first:
+### Build the binary
 
-```sh
-sudo apt install pkg-config libfontconfig1-dev libfreetype6-dev   # Debian/Ubuntu
-sudo dnf install pkgconf-pkg-config fontconfig-devel freetype-devel   # Fedora
-sudo pacman -S --needed pkgconf fontconfig freetype2   # Arch
-```
-
-macOS needs no extra packages. Windows source builds require an explicit
-native-runtime preparation step after the Rust build. Install PowerShell 7.4 or later
-and .NET SDK 10.0.100 for preparation, then run from PowerShell 7.4 or later:
+On Windows, first set this in the same PowerShell window. It puts the C runtime
+inside `odytty.exe`, so that it starts on a PC without the Visual C++ runtime:
 
 ```powershell
 $env:RUSTFLAGS = '-C target-feature=+crt-static'
+```
+
+On every platform, from the source directory:
+
+```sh
 cargo build --release --locked
+```
+
+The result is `target/release/odytty` (`odytty.exe` on Windows). On Linux and
+macOS you can try it before installing it:
+
+```sh
+./target/release/odytty
+```
+
+`cargo run --release` builds and starts it in one step.
+
+<a id="prepare-the-windows-console-runtime"></a>
+
+**Windows only:** OdyTTY does not open a terminal until the Microsoft console
+runtime is beside `odytty.exe`. Run both scripts from PowerShell 7.4 or later:
+
+```powershell
 ./scripts/conpty-runtime/Prepare.ps1 -Destination ./target/verified-conpty
 ./scripts/conpty-runtime/Stage.ps1 -Runtime ./target/verified-conpty -Destination @('./target/release', './target/debug', './target/debug/deps')
 ```
@@ -942,32 +1112,208 @@ users must stage beside the installed executable as well. The shipped Windows
 zip already contains these files. End users do not need PowerShell 7, .NET or
 online verification to launch it.
 
-Build the release binary:
+### Install what you built
 
-```sh
-cargo build --release --locked
-```
+| Platform | Next step |
+| --- | --- |
+| Linux, for you only | [User-Local Install](#user-local-install) |
+| Linux, for every user | [System Install](#system-install) |
+| macOS | Make `OdyTTY.app`, or link the command, as shown in [macOS: Build from source](#build-from-source) |
+| Windows | Run `target\release\odytty.exe` in place, or copy it together with the staged `runtime\` folder to a folder of your choice |
 
-Run from the source tree:
-
-```sh
-cargo run --release
-```
-
-After installation, plain `odytty` opens the native terminal. To print a
-parser/core smoke transcript and exit:
-
-```sh
-odytty --core-smoke
-```
-
-Check the installed version:
+Then check the installed version:
 
 ```sh
 odytty --version
 ```
 
-Run a command directly inside OdyTTY:
+### User-Local Install
+
+This installs for the current user on any Linux system, without `sudo`:
+
+```sh
+install -Dm755 target/release/odytty "$HOME/.local/bin/odytty"
+install -Dm644 dist/linux/io.unfinished_works.odytty.desktop \
+  "$HOME/.local/share/applications/io.unfinished_works.odytty.desktop"
+install -Dm644 dist/linux/io.unfinished_works.odytty.metainfo.xml \
+  "$HOME/.local/share/metainfo/io.unfinished_works.odytty.metainfo.xml"
+install -d "$HOME/.local/share/icons/hicolor"
+cp -a dist/icons/hicolor/* "$HOME/.local/share/icons/hicolor/"
+update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
+gtk-update-icon-cache "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
+```
+
+After this, `odytty` should work from a shell and OdyTTY should appear in app
+launchers that read Freedesktop desktop entries. If the shell cannot find
+`odytty`, add `~/.local/bin` to your `PATH` and open a new terminal.
+
+### System Install
+
+For a non-packaged Linux install for every user:
+
+```sh
+sudo install -Dm755 target/release/odytty /usr/bin/odytty
+sudo install -Dm644 dist/linux/io.unfinished_works.odytty.desktop \
+  /usr/share/applications/io.unfinished_works.odytty.desktop
+sudo install -Dm644 dist/linux/io.unfinished_works.odytty.metainfo.xml \
+  /usr/share/metainfo/io.unfinished_works.odytty.metainfo.xml
+sudo install -d /usr/share/icons/hicolor
+sudo cp -a dist/icons/hicolor/* /usr/share/icons/hicolor/
+sudo update-desktop-database /usr/share/applications 2>/dev/null || true
+sudo gtk-update-icon-cache /usr/share/icons/hicolor 2>/dev/null || true
+```
+
+Prefer a real package for machines where installed-file ownership matters.
+
+### Update a source build
+
+1. Get the newer source. In a Git checkout:
+
+   ```sh
+   git fetch --tags origin
+   git checkout "$(git describe --tags --abbrev=0 --match 'v*' origin/master)"
+   ```
+
+   If you follow the development version, run `git pull --ff-only` instead. A
+   release archive is a fixed snapshot, so download and verify the newest
+   [source archive](#get-the-source) into a new directory.
+
+2. Build it. On Windows, first set `$env:RUSTFLAGS` as in
+   [Build the binary](#build-the-binary):
+
+   ```sh
+   cargo build --release --locked
+   ```
+
+3. Close OdyTTY, then repeat the same install step you used before:
+   [user-local](#user-local-install), [system](#system-install), or
+   [macOS](#build-from-source). A command linked into `~/.local/bin` on macOS
+   needs no second step.
+   On Windows, run the
+   [console runtime step](#prepare-the-windows-console-runtime) again when a
+   release changes the runtime version, and replace the complete copied folder.
+
+### Generic Versioned User Install
+
+This is an alternative to [User-Local Install](#user-local-install) that keeps
+older builds for a rollback. On any Linux system, a user can keep versioned
+OdyTTY builds without root by installing each release under a versioned
+directory and pointing `~/.local/bin/odytty` at the selected version:
+
+```sh
+cargo build --release --locked
+version=$(./target/release/odytty --version | awk '{print $2}')
+install -Dm755 target/release/odytty \
+  "$HOME/.local/opt/odytty/$version/bin/odytty"
+install -d "$HOME/.local/bin"
+ln -sfn "$HOME/.local/opt/odytty/$version/bin/odytty" \
+  "$HOME/.local/bin/odytty"
+install -Dm644 dist/linux/io.unfinished_works.odytty.desktop \
+  "$HOME/.local/share/applications/io.unfinished_works.odytty.desktop"
+install -Dm644 dist/linux/io.unfinished_works.odytty.metainfo.xml \
+  "$HOME/.local/share/metainfo/io.unfinished_works.odytty.metainfo.xml"
+install -d "$HOME/.local/share/icons/hicolor"
+cp -a dist/icons/hicolor/* "$HOME/.local/share/icons/hicolor/"
+update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
+gtk-update-icon-cache "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
+odytty --version
+```
+
+To roll back, repoint the symlink to an older directory under
+`~/.local/opt/odytty/`.
+
+<a id="odysseylfs-versioned-install"></a>
+
+### Build A Pacman Package From Source
+
+On any system that uses pacman, you can build OdyTTY as a package from your own
+PKGBUILD. Pacman then owns the files, so the install has a version and can be
+updated and removed cleanly. On Arch Linux, the [AUR package](#arch-linux-aur)
+already does this.
+
+Replace `X.Y.Z` with the release version. Download and verify `odytty.tar.gz` as
+in [Get the source](#get-the-source), and save it as `odytty-X.Y.Z.tar.gz` in the
+same folder as this PKGBUILD, for example `~/pkgbuilds/odytty`.
+
+Example PKGBUILD:
+
+```bash
+# Maintainer: Unfinished Works <maintainers@odytty.unfinished-works.com>
+pkgname=odytty
+pkgver=X.Y.Z
+pkgrel=1
+pkgdesc="GPU-rendered terminal with a retro look, 145 themes and in-app settings"
+arch=('x86_64')
+url="https://github.com/ghreprimand/odytty"
+license=('GPL-3.0-only')
+depends=(
+    'fontconfig'
+    'freetype2'
+    'vulkan-icd-loader'
+    'libxkbcommon'
+    'libxkbcommon-x11'
+    'hicolor-icon-theme'
+)
+makedepends=('cargo')
+options=('!lto')
+source=("${pkgname}-${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+    cd "${pkgname}-${pkgver}"
+    cargo build --release --locked
+}
+
+package() {
+    cd "${pkgname}-${pkgver}"
+
+    install -Dm755 target/release/odytty "$pkgdir/usr/bin/odytty"
+    install -Dm644 dist/linux/io.unfinished_works.odytty.desktop \
+        "$pkgdir/usr/share/applications/io.unfinished_works.odytty.desktop"
+    install -Dm644 dist/linux/io.unfinished_works.odytty.metainfo.xml \
+        "$pkgdir/usr/share/metainfo/io.unfinished_works.odytty.metainfo.xml"
+    install -d "$pkgdir/usr/share/icons"
+    cp -a dist/icons/hicolor "$pkgdir/usr/share/icons/"
+    install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+    install -Dm644 docs/install.md "$pkgdir/usr/share/doc/$pkgname/install.md"
+    install -Dm644 NOTICE "$pkgdir/usr/share/doc/$pkgname/NOTICE"
+    install -Dm644 THIRD-PARTY-LICENSES \
+        "$pkgdir/usr/share/doc/$pkgname/THIRD-PARTY-LICENSES"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    bash dist/install-font-licenses.sh \
+        "$pkgdir/usr/share/licenses/$pkgname/fonts"
+}
+```
+
+`options=('!lto')` is needed when `makepkg.conf` enables `lto`. From v0.17.6 the
+build compiles the C code of the `ring` crate, and Rust cannot link those
+objects when GCC writes them as LTO bytecode.
+
+Build and install:
+
+```sh
+cd ~/pkgbuilds/odytty
+makepkg -si
+```
+
+Verify pacman ownership and version tracking:
+
+```sh
+pacman -Qi odytty
+pacman -Qo /usr/bin/odytty \
+  /usr/share/applications/io.unfinished_works.odytty.desktop
+odytty --show-config
+odytty --version
+```
+
+Use `pkgrel=1` for the first packaging revision of a source release. If the
+source does not change but the PKGBUILD does, keep `pkgver` at the source
+version and bump `pkgrel`.
+
+## Command-Line Surface
+
+Plain `odytty` opens the native terminal with your default shell. To run a
+command directly inside OdyTTY:
 
 ```sh
 odytty -e btop
@@ -977,8 +1323,6 @@ odytty --app-id com.example.Monitor -e btop
 odytty --class=com.example.Monitor -e btop
 odytty --hold -e sh -lc 'exit 7'
 ```
-
-## Command-Line Surface
 
 Theming, fonts, and configuration are primarily driven by OdyTTY's in-app menus
 (the settings panel, theme/font pickers, and the `Ctrl+Shift+P` command palette),
@@ -1061,146 +1405,6 @@ override matching keys. See [`docs/runtime-knobs.md`](runtime-knobs.md) for ever
 range, [`docs/keybindings.md`](keybindings.md) for the keyboard reference, and
 [`docs/accessibility.md`](accessibility.md) for color-vision-deficiency modes, the minimum-contrast
 floor, and the bell.
-
-## User-Local Install
-
-This is useful for quick testing on any Linux system:
-
-```sh
-cargo build --release --locked
-install -Dm755 target/release/odytty "$HOME/.local/bin/odytty"
-install -Dm644 dist/linux/io.unfinished_works.odytty.desktop \
-  "$HOME/.local/share/applications/io.unfinished_works.odytty.desktop"
-install -Dm644 dist/linux/io.unfinished_works.odytty.metainfo.xml \
-  "$HOME/.local/share/metainfo/io.unfinished_works.odytty.metainfo.xml"
-install -d "$HOME/.local/share/icons/hicolor"
-cp -a dist/icons/hicolor/* "$HOME/.local/share/icons/hicolor/"
-update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
-gtk-update-icon-cache "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
-```
-
-After this, `odytty` should work from a shell and OdyTTY should appear in app
-launchers that read Freedesktop desktop entries.
-
-## System Install
-
-For a non-packaged system-wide install:
-
-```sh
-cargo build --release --locked
-sudo install -Dm755 target/release/odytty /usr/bin/odytty
-sudo install -Dm644 dist/linux/io.unfinished_works.odytty.desktop \
-  /usr/share/applications/io.unfinished_works.odytty.desktop
-sudo install -Dm644 dist/linux/io.unfinished_works.odytty.metainfo.xml \
-  /usr/share/metainfo/io.unfinished_works.odytty.metainfo.xml
-sudo install -d /usr/share/icons/hicolor
-sudo cp -a dist/icons/hicolor/* /usr/share/icons/hicolor/
-sudo update-desktop-database /usr/share/applications 2>/dev/null || true
-sudo gtk-update-icon-cache /usr/share/icons/hicolor 2>/dev/null || true
-```
-
-Prefer a real package for machines where installed-file ownership matters.
-
-## Generic Versioned User Install
-
-On any Linux system, a user can keep versioned OdyTTY builds without root by
-installing each release under a versioned directory and pointing
-`~/.local/bin/odytty` at the selected version:
-
-```sh
-version=X.Y.Z
-cargo build --release --locked
-install -Dm755 target/release/odytty \
-  "$HOME/.local/opt/odytty/$version/bin/odytty"
-install -d "$HOME/.local/bin"
-ln -sfn "$HOME/.local/opt/odytty/$version/bin/odytty" \
-  "$HOME/.local/bin/odytty"
-install -Dm644 dist/linux/io.unfinished_works.odytty.desktop \
-  "$HOME/.local/share/applications/io.unfinished_works.odytty.desktop"
-install -Dm644 dist/linux/io.unfinished_works.odytty.metainfo.xml \
-  "$HOME/.local/share/metainfo/io.unfinished_works.odytty.metainfo.xml"
-install -d "$HOME/.local/share/icons/hicolor"
-cp -a dist/icons/hicolor/* "$HOME/.local/share/icons/hicolor/"
-update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
-gtk-update-icon-cache "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
-odytty --version
-```
-
-To roll back, repoint the symlink to an older directory under
-`~/.local/opt/odytty/`.
-
-## Odyssey/LFS Versioned Install
-
-Odyssey source builds are versioned by pacman, not by leaving build products in
-the source tree. Replace `X.Y.Z` with the release version; its `vX.Y.Z` tag
-should be archived into `/sources/odytty-X.Y.Z.tar.gz`, then built from
-`~/pkgbuilds/odytty/PKGBUILD`
-with `odyssey-build`.
-
-Example PKGBUILD:
-
-```bash
-# Maintainer: Unfinished Works <maintainers@odytty.unfinished-works.com>
-pkgname=odytty
-pkgver=X.Y.Z
-pkgrel=1
-pkgdesc="GPU-rendered Rust terminal emulator with an Odyssey visual identity"
-arch=('x86_64')
-url="https://github.com/ghreprimand/odytty"
-license=('GPL-3.0-only')
-depends=(
-    'fontconfig'
-    'freetype2'
-    'vulkan-icd-loader'
-    'libxkbcommon'
-    'libxkbcommon-x11'
-    'hicolor-icon-theme'
-)
-makedepends=('cargo')
-source=("file:///sources/${pkgname}-${pkgver}.tar.gz")
-sha256sums=('SKIP')
-
-build() {
-    cd "${pkgname}-${pkgver}"
-    cargo build --release --locked
-}
-
-package() {
-    cd "${pkgname}-${pkgver}"
-
-    install -Dm755 target/release/odytty "$pkgdir/usr/bin/odytty"
-    install -Dm644 dist/linux/io.unfinished_works.odytty.desktop \
-        "$pkgdir/usr/share/applications/io.unfinished_works.odytty.desktop"
-    install -Dm644 dist/linux/io.unfinished_works.odytty.metainfo.xml \
-        "$pkgdir/usr/share/metainfo/io.unfinished_works.odytty.metainfo.xml"
-    install -d "$pkgdir/usr/share/icons"
-    cp -a dist/icons/hicolor "$pkgdir/usr/share/icons/"
-    install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
-    install -Dm644 docs/install.md "$pkgdir/usr/share/doc/$pkgname/install.md"
-    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
-}
-```
-
-Build and install:
-
-```sh
-cd ~/pkgbuilds/odytty
-odyssey-build
-```
-
-Verify pacman ownership and version tracking:
-
-```sh
-pacman -Qi odytty
-pacman -Qo /usr/bin/odytty \
-  /usr/share/applications/io.unfinished_works.odytty.desktop
-odytty --show-config
-odytty --version
-```
-
-Use `pkgrel=1` for the first packaging revision of a source release. If the
-source does not change but the PKGBUILD does, keep `pkgver` at the source
-version and bump `pkgrel`.
 
 ## What The Desktop Entry Does
 

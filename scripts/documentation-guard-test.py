@@ -23,6 +23,7 @@ class DocumentationGuardTests(unittest.TestCase):
         self.append("TODO.md", "## v0.14.0: Profiles (published)\n\n- [x] Profiles and acceptance.\n- [ ] Deferred efficiency work.\n")
         self.append("docs/releases/README.md", "[v0.14.0](0.14.0.md)\n")
         self.write("docs/releases/0.14.0.md", "# OdyTTY v0.14.0\n\nProfiles.\n")
+        self.write(guard.GAPS, "# Features\n\n")
         self.write("Cargo.toml", '[package]\nversion = "0.14.0"\n')
         self.set_release_files("0.14.0")
         self.set_release_records("0.14.0")
@@ -58,9 +59,13 @@ class DocumentationGuardTests(unittest.TestCase):
             guard.check(self.root)
 
     def test_tagged_readme_profiles_gap_regression(self):
-        self.append("README.md", "Known gaps include Windows hosting, profiles, full bidi.\n")
-        with self.assertRaisesRegex(ValueError, "profiles cannot"):
-            guard.check(self.root)
+        for name in ("README.md", guard.GAPS):
+            with self.subTest(name=name):
+                original = (self.root / name).read_text()
+                self.append(name, "Known gaps include Windows hosting, profiles, full bidi.\n")
+                with self.assertRaisesRegex(ValueError, f"{name}: profiles cannot"):
+                    guard.check(self.root)
+                self.write(name, original)
 
     def test_bulleted_profiles_gap_regression(self):
         for item in ("Profiles.", "Named launch profiles.", "Windows hosting, profiles, full bidi."):

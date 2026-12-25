@@ -1,12 +1,5 @@
 # OdyTTY Feature Reference
 
-Windows sessions use bundled Microsoft ConPTY 1.25.260930003 to carry graphics
-through the native console transport. Keep the complete Windows package
-folder when installing or upgrading. Offline integrity checks reject missing
-or changed native files before creating a PTY. Automated fixed Sixel coverage
-checks transport and core image/cursor state; native pixel and IME acceptance
-remain separate from those checks.
-
 Use this guide to understand OdyTTY's terminal behavior, configure the native
 app, and work with tabs, panes, workspaces, remote hosts, and shell integration.
 For installation and a shorter overview, start with the
@@ -14,6 +7,7 @@ For installation and a shorter overview, start with the
 
 ## Contents
 
+- [Platform Support And Known Gaps](#platform-support-and-known-gaps)
 - [Configuring OdyTTY](#configuring-odytty)
 - [Terminal Compatibility](#terminal-compatibility)
   - [Query The Running Font](#query-the-running-font)
@@ -60,10 +54,35 @@ For installation and a shorter overview, start with the
 - [Settings And Themes](#settings-and-themes)
   - [Cursor Presentation](#cursor-presentation)
   - [Electric Blue](#electric-blue)
+  - [Follow A Local Palette](#follow-a-local-palette)
   - [Follow The Desktop Theme](#follow-the-desktop-theme)
   - [Change Or Disable The Background Image](#change-or-disable-the-background-image)
   - [Make The Window Transparent](#make-the-window-transparent)
 - [Update Notifications](#update-notifications)
+
+## Platform Support And Known Gaps
+
+OdyTTY is a broad pre-1.0 terminal. Each release's additions and platform results
+are in its [release notes](releases/README.md).
+
+- **Linux:** the primary target. Wayland first, X11 supported, x86_64 packages.
+- **macOS:** Apple Silicon releases. Intel Macs use the
+  [source build](install.md#build-from-source).
+- **Windows:** x86_64 releases through Scoop or the portable zip.
+
+Windows sessions use bundled Microsoft ConPTY 1.25.260930003 to carry graphics
+through the native console transport. Keep the complete Windows package
+folder when installing or upgrading. Offline integrity checks reject missing
+or changed native files before creating a PTY. Automated fixed Sixel coverage
+checks transport and core image/cursor state; native pixel and IME acceptance
+remain separate from those checks.
+
+Known gaps include the following:
+
+- Windows detached and resumable session hosting.
+- Font shaping outside the tuned script groups has HarfBuzz reference
+  fixtures for 17 scripts (see the [shaping roadmap](shaping-roadmap.md)); other
+  scripts' owners are shaped without a recorded reference.
 
 ## Configuring OdyTTY
 
@@ -2411,9 +2430,10 @@ session-host surface exists.
 ### Open Interactive Paths
 
 Interactive paths are off by default through `interactive_paths`. When enabled,
-Ctrl+click on Linux/Windows or Cmd+click on macOS opens a detected path: text
-files open in the configured editor with `line:col` positioning, while png, jpg,
-jpeg, and webp files open in an in-app lightbox.
+Ctrl+click on Linux/Windows or Cmd+click on macOS opens a detected path. A path
+followed by `:line` or `:line:col` opens in the configured editor at that
+position, png, jpg, jpeg, and webp files open in an in-app lightbox, and any
+other file or directory opens with the system default application.
 
 On macOS, a terminal-originated local file sent to the system default opener
 requires a fresh confirmation. The dialog shows the decoded effective path with
@@ -2549,7 +2569,7 @@ mappings.
 
 ### Change Or Disable The Background Image
 
-Since v0.6.0, OdyTTY ships its OdysseyOS visual identity enabled by default. The
+Since v0.6.0, OdyTTY's default look has its own theme and background image. The
 `odyssey-default` theme is a deep forest-green palette and is also available
 through the `odyssey-jungle` alias.
 

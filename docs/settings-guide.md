@@ -8,7 +8,8 @@ keys, environment variables, ranges, aliases, and reload behavior.
 
 ## Quick terminal settings
 
-The quick terminal is controlled by `quick_terminal`, `quick_terminal_shortcut`,
+These settings are read at startup: change them, save, and restart OdyTTY. The
+quick terminal is controlled by `quick_terminal`, `quick_terminal_shortcut`,
 `quick_terminal_edge`, `quick_terminal_coverage`, `quick_terminal_span`,
 `quick_terminal_monitor`, `quick_terminal_animation`,
 `quick_terminal_hide_on_focus_loss`, and `quick_terminal_profile`. Quick access,
@@ -52,7 +53,8 @@ see the host. No update is downloaded or installed. See
 
 ## How Settings Work
 
-Open Settings with `Ctrl+Shift+,` or from a context menu. Changes apply live;
+Open Settings with `Ctrl+Shift+,` or from a context menu. Changes apply live,
+except the quick terminal settings, which apply at the next launch;
 press `Ctrl+S` to save changed rows to `odytty.conf`. Clicking a numeric row
 starts direct entry, and the first typed key replaces the prefilled value.
 
@@ -95,7 +97,7 @@ These are the notable active defaults rather than every setting whose value is
 | Programming ligatures | Draws compatible operator sequences such as `->` with the font's ligatures while every terminal cell keeps its place. | `ligatures = off` |
 | Script shaping | Shapes Arabic and the supported complex scripts with the font's own forms, independently of ligatures. | `script_shaping = off` |
 | Live tab drag | Dragging a tab out of the strip shows its new window following the pointer where supported; release commits the move and Escape restores the tab. On X11 a preview follows the pointer; release retires it and opens an ordinary window around the same session. Settings > Layout. | `live_tab_drag = off` creates the window only on release everywhere |
-| Cursor motion, scroll glide, bloom, and ambient CRT | Supplies the default motion and post-process character while preserving individual opt-outs and the plain render profile. | Use the corresponding Motion or Post-process rows, or `render_quality = plain` for the direct path |
+| Cursor motion, scroll glide, bloom, and ambient CRT | Supplies the default motion and post-process character while preserving individual opt-outs and the plain render profile. | Use the corresponding rows in Settings > Cursor, Input, and Effects, or `render_quality = plain` for the direct path |
 
 ## Useful Opt-In Settings
 

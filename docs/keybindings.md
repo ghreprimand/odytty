@@ -90,7 +90,7 @@ chords (`Ctrl+Shift+E` / `Ctrl+Shift+O`) and the hardcoded
 | `Shift+PageDown` | Scroll the viewport down one page | `scroll-down` |
 | `Ctrl+Shift+T` | New tab | `new-tab` |
 | `Ctrl+Shift+D` | Duplicate the active tab (fresh shell in the active pane's directory) | `duplicate-tab` |
-| `Ctrl+Shift+N` | New window (launch another OdyTTY instance) | `new-window` |
+| `Ctrl+Shift+N` | New window in the same OdyTTY process | `new-window` |
 | `Ctrl+Shift+W` | Close the active tab (and all of its panes) | `close-tab` |
 | `Ctrl+PageDown` / `Ctrl+Shift+'` | Next tab | `next-tab` |
 | `Ctrl+PageUp` / `Ctrl+Shift+;` | Previous tab | `prev-tab` |
@@ -101,7 +101,7 @@ Notes that trip people up:
   convention). By default, plain `Ctrl+C` copies and clears a live selection
   when one exists, and sends the interrupt (`^C`) otherwise; plain `Ctrl+V` is
   readline/vi verbatim-insert. Two ways to change the copy/paste feel:
-  - Set `smart_ctrl_c = off` (Settings → Clipboard) to make plain `Ctrl+C`
+  - Set `smart_ctrl_c = off` (Settings → Input) to make plain `Ctrl+C`
     always interrupt.
   - To make plain `Ctrl+V` paste, bind it: `keybinds = ctrl+v=paste` (this
     shadows verbatim-insert).

@@ -86,7 +86,11 @@ scaling behavior.
 - [Dynamic-analysis lanes](dynamic-analysis.md)
 
 These documents distinguish reproducible evidence and executed results from
-unsupported, skipped, deferred, and unmeasured surfaces.
+unsupported, skipped, deferred, and unmeasured surfaces. The compatibility
+corpus turns conformance, real-application, differential, parser, and fuzz
+findings into permanent regressions; the vttest runner, fuzzing, and mutation
+testing cover conformance and hostile paths. None of this replaces wider
+third-party soak exposure.
 
 ## Packaging And Release
 

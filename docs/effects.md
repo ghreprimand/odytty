@@ -284,7 +284,7 @@ OdyTTY has four optional cursor animations; all are purely visual and never
 affect the logical cursor position or terminal state. The shipped defaults
 enable **cursor slide**, **cursor easing**, the **cursor trail**, and the
 shape-aware **cursor glow** (`cursor_motion = on`, `cursor_easing = on`,
-`cursor_trail = on`, `cursor_glow = on`) as part of the OdysseyOS identity.
+`cursor_trail = on`, `cursor_glow = on`) as part of the default look.
 Set any of them to `off` to disable.
 
 `reduced_motion = on` is the master static override: slide snaps, and trail,

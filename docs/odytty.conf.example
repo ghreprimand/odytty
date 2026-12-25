@@ -4,7 +4,8 @@
 # $XDG_CONFIG_HOME/odytty/odytty.conf on Unix, or
 # ~/.config/odytty/odytty.conf when XDG_CONFIG_HOME is unset.
 #
-# Most values reload live while the native window is running. Environment
+# Most values reload live while the native window is running; the
+# quick_terminal keys and native_autoclose_ms are read at startup. Environment
 # variables set at startup override these keys for the whole session.
 
 # Theme and OS appearance.

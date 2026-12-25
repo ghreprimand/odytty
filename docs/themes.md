@@ -67,8 +67,7 @@ value never prevents startup.**
 | Platform/base | Theme directory |
 | --- | --- |
 | Windows | `%APPDATA%\odytty\themes\` |
-| `$XDG_CONFIG_HOME` set | `$XDG_CONFIG_HOME/odytty/themes/` |
-| otherwise | `$HOME/.config/odytty/themes/` |
+| Linux and macOS | `$XDG_CONFIG_HOME/odytty/themes/`, or `$HOME/.config/odytty/themes/` when `XDG_CONFIG_HOME` is unset |
 
 Theme files conventionally use the `.theme` extension.
 
@@ -194,12 +193,10 @@ path - so the file format is exercised by the library on every startup.
 
 ### Theme families
 
-**OdyTTY original** - `plain` and the `odyssey-*` variants are original themes
-designed for OdyTTY's public visual identity. The original blue-black palette is
+**OdyTTY original** - `plain` and the `odyssey-*` variants are OdyTTY's own theme
+family. The original blue-black palette is
 listed as `odyssey-classic`; its former `odyssey` name remains accepted as a
-compatibility alias. The family name comes from OdysseyOS, a companion Linux
-From Scratch system, but these themes are built into OdyTTY and do not require
-that system. `odyssey-default` is the
+compatibility alias. `odyssey-default` is the
 fresh-install default; `plain` reproduces the historical xterm default palette
 byte-for-byte and remains available as an explicit compatibility choice. The `odyssey-*`
 variants span a wide range of moods across dark and light appearances -
