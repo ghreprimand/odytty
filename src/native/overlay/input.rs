@@ -77,6 +77,7 @@ impl OverlayUi {
                 return self.handle_confirm_open_layout_input(input);
             }
             OverlayMode::UpdateConsent => return self.handle_update_consent_input(input),
+            OverlayMode::UpdateSteps => return self.handle_update_steps_input(input),
             OverlayMode::CommandPalette => return self.handle_command_palette_input(input),
             OverlayMode::Replay => return self.handle_replay_input(input),
             OverlayMode::Connections => return self.handle_connections_input(input),
@@ -445,6 +446,18 @@ impl OverlayUi {
                             OverlayOutcome::Consumed
                         }
                     }
+                    OverlayMode::UpdateSteps => {
+                        if button == PointerButton::Left {
+                            self.update_steps_click(
+                                row_in_body,
+                                col_in_body,
+                                rect.body_width,
+                                rect.body_height,
+                            )
+                        } else {
+                            OverlayOutcome::Consumed
+                        }
+                    }
                     OverlayMode::Onboarding | OverlayMode::Replay | OverlayMode::ImageView => {
                         OverlayOutcome::Consumed
                     }
@@ -503,6 +516,7 @@ impl OverlayUi {
                     | OverlayMode::ConfirmRemoveHost
                     | OverlayMode::ConfirmOverwriteLayout
                     | OverlayMode::UpdateConsent
+                    | OverlayMode::UpdateSteps
                     | OverlayMode::ConfirmOpenLayout => OverlayOutcome::Consumed,
                     OverlayMode::ConnectionForm | OverlayMode::ProfileManager => {
                         OverlayOutcome::Consumed
@@ -537,6 +551,7 @@ impl OverlayUi {
                     | OverlayMode::ConfirmRemoveHost
                     | OverlayMode::ConfirmOverwriteLayout
                     | OverlayMode::UpdateConsent
+                    | OverlayMode::UpdateSteps
                     | OverlayMode::ConfirmOpenLayout => {}
                     OverlayMode::ConnectionForm | OverlayMode::ProfileManager => {}
                 }
@@ -544,10 +559,10 @@ impl OverlayUi {
             }
             OverlayPointer::Wheel { lines } => {
                 match self.mode {
-                    OverlayMode::UpdateConsent => {
-                        self.update_consent_scroll =
-                            self.update_consent_scroll.saturating_add_signed(lines);
-                        self.set_update_consent_size(rect.body_width, rect.body_height);
+                    OverlayMode::UpdateConsent | OverlayMode::UpdateSteps => {
+                        self.update_card_scroll =
+                            self.update_card_scroll.saturating_add_signed(lines);
+                        self.set_update_card_size(rect.body_width, rect.body_height);
                     }
                     OverlayMode::Settings => self.panel.scroll_lines(lines),
                     OverlayMode::ThemeBuilder => self.theme_builder.scroll_lines(lines),
@@ -685,6 +700,7 @@ impl OverlayUi {
             | OverlayMode::ConfirmRemoveHost
             | OverlayMode::ConfirmOverwriteLayout
             | OverlayMode::UpdateConsent
+            | OverlayMode::UpdateSteps
             | OverlayMode::ConfirmOpenLayout => false,
             OverlayMode::ConnectionForm | OverlayMode::ProfileManager => false,
         }
@@ -721,6 +737,7 @@ impl OverlayUi {
             | OverlayMode::ConfirmRemoveHost
             | OverlayMode::ConfirmOverwriteLayout
             | OverlayMode::UpdateConsent
+            | OverlayMode::UpdateSteps
             | OverlayMode::ConfirmOpenLayout => {}
             OverlayMode::ConnectionForm | OverlayMode::ProfileManager => {}
         }

@@ -114,9 +114,10 @@ The privacy guarantees are structural:
   GitHub sees the connection's network address and timing, and a proxy or
   network operator on the path can see that api.github.com was contacted. The
   response is parsed strictly and reduced to a version number; nothing else
-  from it is kept. The notice offers View release and Skip this version.
-  OdyTTY never downloads or installs an update. A first-launch notice on new
-  installs explains this once; the answer is recorded in the state directory
+  from it is kept. The notice offers How to update, View release and Skip this
+  version. OdyTTY never downloads or installs an update and never runs an update
+  command. A question at launch explains this once, on new and existing installs
+  alike; the answer is recorded in the state directory
   and the choice is reversible in Settings. An environment variable
   (`ODYTTY_UPDATE_CHECKS_ENABLED`) takes precedence over the configuration
   file, as for every setting.
@@ -645,12 +646,15 @@ card reflects any prior customization correctly. The overlay is dismissed with
 `Enter`, `Esc`, or `Space`. First-run state is stored as the config file's
 existence - there is no separate flag file, no telemetry, and no account
 requirement; the first-run state is therefore controlled entirely by a plain
-local file the user owns. The update-check notice keeps its own once-only
-marker in the state directory, so it does not repeat and does not appear on an
-ordinary upgrade. A prior-use snapshot of the existing OdyTTY state, taken
-before startup creates any, decides it: an existing install, or any case where
-that state cannot be checked, sees no notice and can use Settings. Only a
-machine with no OdyTTY state at all sees the notice, once.
+local file the user owns. The question about update checks follows the welcome
+card, or opens at the first ordinary launch after an upgrade. It is asked once:
+its marker is saved in the state directory before it opens. It is not asked when
+the marker cannot be saved or the state cannot be read, when
+`update_checks_enabled` is already written in the config file or set in the
+environment, when OdyTTY was started to run a command or attach to a session, in
+a later window or process, or once something has been typed at the prompt. No
+answer is selected when it opens and the first selection is No thanks, so typing
+cannot turn checks on.
 
 ## Interaction Architecture
 

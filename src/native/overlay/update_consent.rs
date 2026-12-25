@@ -1,76 +1,87 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The first-launch update-check card: key and pointer handling.
+//! The question "Check for updates?": key and pointer handling.
 //!
-//! Keys: Left, Right and Tab move focus between the two buttons; Enter or
-//! Space activates the focused one; Esc is Keep off. Focus starts on Keep off.
-//! There are no letter chords. Only key presses reach here (the application
-//! drops repeats and releases before the overlay), so a held Enter from the
-//! previous card cannot answer it.
+//! No answer is selected when it opens. Tab, Left and Right select one; Enter
+//! or Space gives the selected answer and does nothing before that; Esc is No
+//! thanks; a click answers directly. There are no letter chords. Only key
+//! presses reach here (the application drops repeats and releases before the
+//! overlay), so a held Enter from the welcome card cannot answer it.
 
 use super::contracts::{OverlayInput, OverlayMode, OverlayOutcome};
 use super::state::OverlayUi;
-use crate::update::consent::{self, Decision};
+use crate::update::card;
+use crate::update::consent::{self, CARD, Decision};
 
 impl OverlayUi {
-    /// Open the card with focus on Keep off. Idempotent: closes first so a
-    /// repeated open cannot stack.
+    /// Open the question with no answer selected.
     pub(in crate::native) fn open_update_consent(&mut self) {
         self.close();
-        self.update_consent_focus = Decision::KeepOff;
-        self.update_consent_scroll = 0;
-        self.update_consent_size = (0, 0);
+        self.update_card_scroll = 0;
+        self.update_card_size = (0, 0);
         self.mode = OverlayMode::UpdateConsent;
         self.open = true;
     }
 
-    pub(in crate::native) fn set_update_consent_size(&mut self, width: usize, height: usize) {
-        self.update_consent_size = (width, height);
-        let full = consent::layout(width, height, self.update_consent_focus);
-        let available = height.saturating_sub(1);
-        self.update_consent_scroll = self
-            .update_consent_scroll
-            .min(full.lines.len().saturating_sub(available));
+    /// Whether one of the two update cards is open.
+    pub(in crate::native) fn is_update_card(&self) -> bool {
+        self.open
+            && matches!(
+                self.mode,
+                OverlayMode::UpdateConsent | OverlayMode::UpdateSteps
+            )
+    }
+
+    /// The body size an open update card is drawn at. Keeps its scroll offset
+    /// inside the card.
+    pub(in crate::native) fn set_update_card_size(&mut self, width: usize, height: usize) {
+        self.update_card_size = (width, height);
+        let max = match (&self.mode, &self.update_steps) {
+            (OverlayMode::UpdateSteps, Some(steps)) => steps.max_offset(width, height),
+            _ => card::max_offset(&CARD, width, height),
+        };
+        self.update_card_scroll = self.update_card_scroll.min(max);
+    }
+
+    /// Scroll an update card for a scroll key; false for any other key.
+    pub(super) fn scroll_update_card(&mut self, input: OverlayInput) -> bool {
+        let (width, height) = self.update_card_size;
+        let page = height.saturating_sub(1).max(1) as isize;
+        let rows = match input {
+            OverlayInput::Down => 1,
+            OverlayInput::Up => -1,
+            OverlayInput::PageDown => page,
+            OverlayInput::PageUp => -page,
+            _ => return false,
+        };
+        self.update_card_scroll = self.update_card_scroll.saturating_add_signed(rows);
+        self.set_update_card_size(width, height);
+        true
     }
 
     pub(super) fn handle_update_consent_input(&mut self, input: OverlayInput) -> OverlayOutcome {
-        let (width, height) = self.update_consent_size;
+        if self.scroll_update_card(input) {
+            return OverlayOutcome::Consumed;
+        }
+        let (width, height) = self.update_card_size;
         match input {
-            OverlayInput::Down | OverlayInput::PageDown => {
-                self.update_consent_scroll =
-                    self.update_consent_scroll
-                        .saturating_add(if input == OverlayInput::Down {
-                            1
-                        } else {
-                            height.saturating_sub(1).max(1)
-                        });
-                self.set_update_consent_size(width, height);
-                OverlayOutcome::Consumed
-            }
-            OverlayInput::Up | OverlayInput::PageUp => {
-                self.update_consent_scroll =
-                    self.update_consent_scroll
-                        .saturating_sub(if input == OverlayInput::Up {
-                            1
-                        } else {
-                            height.saturating_sub(1).max(1)
-                        });
-                OverlayOutcome::Consumed
-            }
             OverlayInput::Left | OverlayInput::Right | OverlayInput::Tab => {
-                self.update_consent_focus = self.update_consent_focus.other();
+                self.update_consent_focus =
+                    Some(consent::next_selection(self.update_consent_focus));
                 OverlayOutcome::Consumed
             }
             OverlayInput::Activate | OverlayInput::Char(' ') => {
-                let card = consent::viewport(
+                let view = card::viewport(
+                    &CARD,
                     width,
                     height,
                     self.update_consent_focus,
-                    self.update_consent_scroll,
+                    self.update_card_scroll,
                 );
-                if card.button_row == usize::MAX {
-                    OverlayOutcome::Consumed
-                } else {
-                    self.answer_update_consent(self.update_consent_focus)
+                match self.update_consent_focus {
+                    Some(decision) if view.buttons_visible() => {
+                        self.answer_update_consent(decision)
+                    }
+                    _ => OverlayOutcome::Consumed,
                 }
             }
             OverlayInput::Close => self.answer_update_consent(Decision::KeepOff),
@@ -85,14 +96,15 @@ impl OverlayUi {
         body_width: usize,
         body_height: usize,
     ) -> OverlayOutcome {
-        self.update_consent_size = (body_width, body_height);
-        let card = consent::viewport(
+        self.set_update_card_size(body_width, body_height);
+        let view = card::viewport(
+            &CARD,
             body_width,
             body_height,
             self.update_consent_focus,
-            self.update_consent_scroll,
+            self.update_card_scroll,
         );
-        match consent::hit(&card, row_in_body, col_in_body) {
+        match view.hit(row_in_body, col_in_body) {
             Some(decision) => self.answer_update_consent(decision),
             None => OverlayOutcome::Consumed,
         }

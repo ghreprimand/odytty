@@ -73,6 +73,6 @@ use parsing::{
 };
 #[cfg(not(test))]
 pub(crate) use update_checks::resolve_update_checks_from_disk_and_env;
-pub(crate) use update_checks::{UpdateChecksSource, resolve_vote};
+pub(crate) use update_checks::{UpdateChecksSource, config_states_update_checks, resolve_vote};
 #[cfg(test)]
 mod tests;

@@ -195,16 +195,19 @@ artifact this project built; it does not suppress operating-system warnings.
 ## Update Notifications
 
 OdyTTY can tell you when a newer release exists. This is off by default.
-A new install asks once on first launch; turn it on or off at any time in
+OdyTTY asks once whether to turn it on, also after an update from an earlier
+version. You can turn it on or off at any time in
 Settings, Updates, or press Check for updates there. When enabled, OdyTTY
 automatically asks api.github.com for the public latest-release record at most
 once a day. Manual checks work with automatic checks off and have a 30-second
-cooldown. The request carries a fixed User-Agent and no user or device identifier
-of its own. GitHub sees the network address and timing; a proxy or network
-operator on the path can see the host. The notice offers View release and Skip this version, and Settings,
-Updates keeps both available. OdyTTY never downloads or installs an update.
-Where it can tell how it was installed (AppImage, Scoop, Homebrew) it names
-that tool's update command; otherwise it points to this guide. A package
+cooldown. The request carries a fixed name (`OdyTTY-update-check`) and no user or
+device identifier of its own, and no cookies are stored. GitHub sees the network address and timing; a proxy or network
+operator on the path can see the host. The notice offers How to update, View release
+and Skip this version, and Settings, Updates keeps all three available. OdyTTY
+never downloads or installs an update. How to update shows the steps for your
+copy, with a button that copies the command, when OdyTTY can tell how it was
+installed: AppImage, Scoop, Homebrew, or the project's `.deb`, `.rpm` or AUR
+package from v0.17.7 or later. Otherwise it points to this guide. A package
 source can lag a release by a short time.
 
 Proxies are read from the `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` and

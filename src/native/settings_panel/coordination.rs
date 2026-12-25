@@ -103,7 +103,7 @@ impl SettingsPanel {
                 Some(note) => format!("{} {note}", self.update.status),
                 None => self.update.status.clone(),
             },
-            UPDATE_STEP_KEY => self.update.step.clone(),
+            UPDATE_STEP_KEY => format!("{} {}", self.update.step, entry.description),
             "update_checks_enabled" => match &self.update.env_note {
                 Some(note) => format!("{note} {}", setting_detail(entry)),
                 None => setting_detail(entry),
@@ -136,7 +136,13 @@ impl SettingsPanel {
                     UpdateAction::InstallGuide,
                 ))
             }
-            UPDATE_STATUS_KEY | UPDATE_STEP_KEY => {
+            UPDATE_STEP_KEY => {
+                self.message = None;
+                Some(SettingsPanelOutcome::UpdateAction(
+                    UpdateAction::HowToUpdate,
+                ))
+            }
+            UPDATE_STATUS_KEY => {
                 self.message = None;
                 Some(SettingsPanelOutcome::Consumed)
             }

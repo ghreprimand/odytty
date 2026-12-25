@@ -7,10 +7,13 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use crate::update::channel::{Channel, ChannelEnv, FsProbe, INSTALL_GUIDE_URL, Platform, detect};
+use crate::update::channel::{
+    Channel, ChannelEnv, FsProbe, INSTALL_GUIDE_URL, PACKAGE_MARKER, Platform, detect,
+};
 
 #[derive(Default)]
 struct FakeFs {
+    files: HashMap<String, Vec<u8>>,
     canonical: HashMap<String, String>,
     dirs: HashSet<String>,
     links: HashMap<String, Vec<String>>,
@@ -27,6 +30,13 @@ impl FakeFs {
 }
 
 impl FsProbe for FakeFs {
+    fn read_small(&self, path: &Path, cap: usize) -> Option<Vec<u8>> {
+        self.files
+            .get(&path.to_string_lossy().into_owned())
+            .filter(|bytes| bytes.len() <= cap)
+            .cloned()
+    }
+
     fn canonicalize(&self, path: &Path) -> Option<PathBuf> {
         let key = self.ask(path);
         Some(PathBuf::from(
@@ -279,37 +289,97 @@ fn unknown_packages_get_the_generic_text_with_the_guide() {
     ] {
         assert_eq!(detect_at(&none, exe, os, &fs), Channel::Other, "{exe}");
     }
-    let generic = Channel::Other.hint();
-    assert!(generic.contains("install guide"));
-    assert!(!generic.contains("brew") && !generic.contains("scoop"));
+    let generic = Channel::Other.steps();
+    assert!(generic.about.contains("install guide"));
+    assert!(generic.commands.is_empty() && generic.copy_text().is_none());
     assert!(INSTALL_GUIDE_URL.starts_with("https://github.com/ghreprimand/odytty/"));
 }
 
+fn packaged(marker: &[u8]) -> FakeFs {
+    let mut fs = FakeFs::default();
+    fs.files
+        .insert(PACKAGE_MARKER.to_owned(), marker.to_owned());
+    fs
+}
+
 #[test]
-fn the_hints_match_the_install_guide_and_never_use_dashes() {
-    let guide = include_str!("../../../docs/install.md");
-    for (channel, commands) in [
-        (Channel::Scoop, &["scoop update", "scoop update odytty"][..]),
-        (Channel::HomebrewCask, &["brew upgrade --cask odytty"][..]),
-        (Channel::HomebrewFormula, &["brew upgrade odytty"][..]),
+fn our_own_package_marker_names_the_package_and_nothing_else_does() {
+    let none = env(None, None);
+    let at = |exe, fs: &FakeFs| detect_at(&none, exe, Platform::Linux, fs);
+    for (marker, channel) in [
+        (&b"deb\n"[..], Channel::Deb),
+        (b"rpm\n", Channel::Rpm),
+        (b"aur\n", Channel::Aur),
+        (b"aur", Channel::Aur),
+        (b"", Channel::Other),
+        (b"DEB\n", Channel::Other),
+        (b"deb\n\n", Channel::Other),
+        (b"deb and a great deal more text", Channel::Other),
     ] {
-        let hint = channel.hint();
-        for command in commands {
-            assert!(hint.contains(command), "{channel:?}: {command}");
-            assert!(guide.contains(command), "docs/install.md lacks {command}");
-        }
-        assert!(hint.contains("can lag a release"));
+        assert_eq!(at("/usr/bin/odytty", &packaged(marker)), channel);
     }
-    assert!(guide.contains("AppImageUpdate"));
+    // A copy elsewhere is not the one the package installed.
+    for exe in ["/usr/local/bin/odytty", "/home/u/.local/bin/odytty"] {
+        assert_eq!(at(exe, &packaged(b"deb\n")), Channel::Other, "{exe}");
+    }
+    // No marker: a home-made package, or one from before the marker existed.
+    assert_eq!(at("/usr/bin/odytty", &FakeFs::default()), Channel::Other);
+}
+
+#[test]
+fn each_package_installs_its_marker_where_the_detector_reads_it() {
+    let manifest = include_str!("../../../Cargo.toml");
+    let recipe = include_str!("../../../dist/aur/PKGBUILD");
+    let relative = PACKAGE_MARKER.trim_start_matches('/');
+    assert!(manifest.contains(&format!(
+        "[\"dist/linux/install-method/deb\", \"{relative}\", \"644\"]"
+    )));
+    assert!(manifest.contains(&format!(
+        "source = \"dist/linux/install-method/rpm\", dest = \"{PACKAGE_MARKER}\""
+    )));
+    assert!(recipe.contains(&format!(
+        "printf 'aur\\n' | install -Dm644 /dev/stdin \"$pkgdir{PACKAGE_MARKER}\""
+    )));
+    assert_eq!(
+        include_str!("../../../dist/linux/install-method/deb").trim_end(),
+        "deb"
+    );
+    assert_eq!(
+        include_str!("../../../dist/linux/install-method/rpm").trim_end(),
+        "rpm"
+    );
+}
+
+#[test]
+fn every_command_is_in_the_install_guide_word_for_word() {
+    let guide = include_str!("../../../docs/install.md");
     for channel in [
         Channel::AppImage,
         Channel::Scoop,
         Channel::HomebrewCask,
         Channel::HomebrewFormula,
+        Channel::Deb,
+        Channel::Rpm,
+        Channel::Aur,
         Channel::Other,
     ] {
-        assert!(!channel.hint().contains('\u{2014}'), "{channel:?}");
+        let steps = channel.steps();
+        for command in steps.commands {
+            assert!(guide.contains(command), "docs/install.md lacks {command}");
+            assert!(steps.text().contains(command), "{channel:?}");
+        }
+        assert!(!steps.text().contains('\u{2014}'), "{channel:?}");
     }
+    assert!(guide.contains("AppImageUpdate") && guide.contains("yay -Syu"));
+    assert_eq!(
+        Channel::Scoop.steps().text(),
+        "This copy was installed with Scoop. Package sources can lag a release by a short time. \
+         Run: scoop update, then: scoop update odytty"
+    );
+    assert_eq!(
+        Channel::Scoop.steps().copy_text().as_deref(),
+        Some("scoop update\nscoop update odytty")
+    );
 }
 
 #[test]

@@ -13,7 +13,7 @@
 
 use super::outcome::{Denial, Trigger};
 use super::policy::{self, AttemptResult};
-use super::state::{StateError, StateStore, UpdateState};
+use super::state::{NoticeState, StateError, StateStore, UpdateState};
 
 /// A reservation that was written to disk. Required to record a result.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -169,6 +169,24 @@ pub(crate) fn repair_clock(store: &StateStore, now: u64) -> Result<bool, StateEr
         guard.save(&state)?;
     }
     Ok(changed)
+}
+
+/// Record that the question about update checks is being shown. Fails, writing
+/// nothing, unless the file could be read and holds no earlier showing or
+/// answer: a question that cannot be recorded would come back on every launch.
+pub(crate) fn claim_question(store: &StateStore) -> Result<(), StateError> {
+    let refused = |stage| StateError { stage, kind: None };
+    let guard = store.lock()?;
+    let loaded = guard.load()?;
+    if !loaded.well_formed {
+        return Err(refused("malformed"));
+    }
+    let mut state = loaded.state;
+    if state.notice.is_some_and(NoticeState::asked) {
+        return Err(refused("already-asked"));
+    }
+    state.notice = Some(NoticeState::Shown);
+    guard.save(&state)
 }
 
 /// A locked read-modify-write of the state, for the small user-action updates

@@ -29,6 +29,7 @@ mod layout;
 mod render;
 mod state;
 mod update_consent;
+mod update_steps;
 
 #[cfg(test)]
 mod tests;

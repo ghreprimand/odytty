@@ -6,12 +6,12 @@
 //! service, reads results the service has retained, and shows them. The
 //! service owns the network, the state file, and every revocation guarantee;
 //! this file owns presentation (the Settings and About rows, the banner, the
-//! first-launch card), the periodic wake that asks the service to run an
-//! automatic check, and the user actions.
+//! question about update checks, the How to update card), the periodic wake
+//! that asks the service to run an automatic check, and the user actions.
 //!
-//! - **No automatic work at rest.** With checks off a startup worker may peek
-//!   at stored state and clear a leftover result. It does not use the network
-//!   or create state for an installation with no stored result.
+//! - **No network at rest.** With checks off a startup worker may peek at
+//!   stored state, clear a leftover result, and record that the question about
+//!   checks was shown. None of these uses the network.
 //! - **Nothing blocks the UI thread.** State writes and checks run on service
 //!   workers; the window learns of them through one payload-free wake event and
 //!   then pulls the retained completion, which the service revalidates against
@@ -32,12 +32,15 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::*;
-use crate::settings::{SettingEdit, UPDATE_CHECKS_ENABLED_ENV, UpdateChecksSource, resolve_vote};
+use crate::settings::{
+    SettingEdit, UPDATE_CHECKS_ENABLED_ENV, UpdateChecksSource, config_states_update_checks,
+    resolve_vote,
+};
 use crate::update::channel::{self, Channel, INSTALL_GUIDE_URL};
 use crate::update::consent::{Decision, Eligibility};
 use crate::update::gate::ManualRequest;
 use crate::update::outcome::Trigger;
-use crate::update::prior_use::{self, PriorUse};
+use crate::update::policy::{self, Announce};
 use crate::update::runtime;
 use crate::update::service::{
     CLIENT_COMPILED, CheckRun, Completion, SpawnRefused, StateWrite, UpdateService, WriteDone,
@@ -54,11 +57,13 @@ const STARTUP_DELAY: Duration = Duration::from_secs(45);
 const ENABLE_DELAY: Duration = Duration::from_secs(5);
 /// A denied or contended attempt looks again no sooner than this.
 const RETRY_DELAY: Duration = Duration::from_secs(60);
-/// How long the banner stays up.
+/// While a newer version is unsettled, how often to look whether its notice is
+/// due again. Short of a day because this clock can stop while the machine
+/// sleeps; the day itself is counted in wall time.
+const NOTICE_RECHECK: Duration = Duration::from_secs(3600);
+/// How long the banner stays up, counting only time in a focused window.
 pub(in crate::native) const BANNER_LIFETIME: Duration = Duration::from_secs(30);
 
-const STATE_FOLDER_NOTICE: &str = "Update checks stay off: OdyTTY could not save this choice in \
-                                   its state folder. Settings, Updates can turn them on.";
 const CONFIG_WRITE_NOTICE: &str = "Update checks stay off: the setting could not be saved. \
                                    Settings, Updates can turn them on.";
 
@@ -66,11 +71,29 @@ const CONFIG_WRITE_NOTICE: &str = "Update checks stay off: the setting could not
 #[derive(Clone, Copy, Debug)]
 pub(in crate::native) struct Banner {
     version: Version,
-    raised_at: Instant,
     generation: u64,
+    /// Screen time left, as of `focused_since`.
+    remaining: Duration,
+    /// Since when the window has had focus; `None` pauses the countdown.
+    focused_since: Option<Instant>,
 }
 
-/// Where the first-launch card is.
+impl Banner {
+    fn expires_at(&self) -> Option<Instant> {
+        self.focused_since.map(|since| since + self.remaining)
+    }
+
+    fn focus_changed(&mut self, focused: bool, now: Instant) {
+        if let Some(since) = self.focused_since.take() {
+            self.remaining = self
+                .remaining
+                .saturating_sub(now.saturating_duration_since(since));
+        }
+        self.focused_since = focused.then_some(now);
+    }
+}
+
+/// Where the question about update checks is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::native) enum ConsentFlow {
     Idle,
@@ -88,12 +111,15 @@ pub(in crate::native) struct UpdateUi {
     vote_enabled: bool,
     source: UpdateChecksSource,
     provisional: bool,
-    /// The process-start facts the card's eligibility needs.
-    fresh_known: bool,
-    config_absent_at_start: bool,
-    config_path_resolvable: bool,
+    /// This is the first window of an ordinary launch (see
+    /// [`App::update_note_launch`]).
+    ordinary_launch: bool,
+    /// Something was typed or pasted into this window's terminal, so it is too
+    /// late to ask at this launch.
+    typed: bool,
     consent: ConsentFlow,
-    onboarding_pending: bool,
+    /// The question waits for the stored state to be read.
+    question_pending: bool,
     /// Sequence numbers are shared by completions and state writes; each kind
     /// is tracked on its own so a late event for one never hides the other.
     seen_completion: u64,
@@ -110,6 +136,8 @@ pub(in crate::native) struct UpdateUi {
     banner: Option<Banner>,
     /// A newer release waiting for the screen to be free of other overlays.
     pending_banner: Option<(Version, u64)>,
+    /// When to look whether an unsettled version's notice is due again.
+    notice_recheck: Option<Instant>,
     deadline: Option<Instant>,
     initial_delay: Option<Duration>,
     snapshot_seen: bool,
@@ -147,11 +175,10 @@ impl UpdateUi {
             vote_enabled: vote.enabled,
             source: vote.source,
             provisional,
-            fresh_known: prior_use::captured().result == PriorUse::FreshKnown,
-            config_absent_at_start: false,
-            config_path_resolvable: false,
+            ordinary_launch: false,
+            typed: false,
             consent: ConsentFlow::Idle,
-            onboarding_pending: false,
+            question_pending: false,
             seen_completion: 0,
             seen_write: 0,
             manual: None,
@@ -165,6 +192,7 @@ impl UpdateUi {
             channel: OnceCell::new(),
             banner: None,
             pending_banner: None,
+            notice_recheck: None,
             deadline: None,
             initial_delay: None,
             snapshot_seen: false,
@@ -184,41 +212,36 @@ impl UpdateUi {
         self.service.set_window_vote(id, self.vote_enabled);
     }
 
-    /// Record how the first-run welcome card was reached: the config file did
-    /// not exist (not merely `ODYTTY_ONBOARDING`), and whether its path
-    /// resolves, so an answer can be saved.
-    #[cfg_attr(test, allow(dead_code))]
-    pub(in crate::native) fn note_first_run(&mut self, config_absent: bool, path_resolvable: bool) {
-        self.config_absent_at_start = config_absent;
-        self.config_path_resolvable = path_resolvable;
-    }
-
-    /// The install channel. Detected (metadata reads only) the first time the
-    /// Settings panel needs it, never at start-up or while Settings is closed.
+    /// The install channel. Detected (bounded local reads) the first time
+    /// Settings or How to update needs it, never at start-up.
     fn channel(&self) -> Channel {
         *self.channel.get_or_init(channel::detect_current)
     }
 
     /// The channel if it is already known, else the neutral one, so surfaces
-    /// that do not show the hint (the banner, the palette) never trigger the
+    /// that do not show the steps (the banner, the palette) never trigger the
     /// detection.
     fn channel_if_known(&self) -> Channel {
         self.channel.get().copied().unwrap_or(Channel::Other)
     }
 
-    fn eligibility(&self) -> Eligibility {
-        let notice_absent = self
+    /// Whether to ask, given the config file. `config` is `None` when its path
+    /// cannot be resolved, in which case an answer could not be saved.
+    fn eligibility(&self, config: Option<&Path>) -> Eligibility {
+        let unanswered = self
             .mirror
             .as_ref()
-            .is_some_and(|state| state.notice.is_none());
+            .is_some_and(|state| !state.notice.is_some_and(NoticeState::asked));
+        let setting_unwritten = !self.vote_enabled
+            && config.is_some_and(|path| config_states_update_checks(path) == Some(false));
         Eligibility {
-            fresh_known: self.fresh_known && !self.vote_enabled,
-            config_absent_at_start: self.config_absent_at_start,
-            notice_absent,
+            ordinary_launch: self.ordinary_launch,
+            typed: self.typed,
+            unanswered,
+            setting_unwritten,
             primary: runtime::is_primary(),
             provisional: self.provisional,
             env_set: self.source == UpdateChecksSource::Environment,
-            config_path_resolvable: self.config_path_resolvable,
             compiled: CLIENT_COMPILED,
         }
     }
@@ -243,7 +266,8 @@ impl UpdateUi {
         [
             self.deadline,
             self.repair_deadline,
-            self.banner.map(|b| b.raised_at + BANNER_LIFETIME),
+            self.notice_recheck,
+            self.banner.and_then(|banner| banner.expires_at()),
         ]
         .into_iter()
         .flatten()
@@ -317,10 +341,7 @@ impl UpdateUi {
         let Some(state) = self.mirror.as_ref() else {
             return;
         };
-        let due_in = match (
-            Some(crate::update::policy::next_due(state)),
-            self.service.now_unix(),
-        ) {
+        let due_in = match (Some(policy::next_due(state)), self.service.now_unix()) {
             (Some(next), Some(now_unix)) => next.saturating_sub(now_unix),
             _ => 0,
         };
@@ -341,17 +362,6 @@ impl App {
     /// The window exists and the settings are in force: register the vote and
     /// plan the first automatic check. Cheap and silent with checks off.
     pub(super) fn update_start(&mut self) {
-        static LOGGED: std::sync::Once = std::sync::Once::new();
-        LOGGED.call_once(|| {
-            let snapshot = prior_use::captured();
-            tracing::debug!(
-                config_file = snapshot.outcomes[0].word(),
-                config_dir = snapshot.outcomes[1].word(),
-                state_dir = snapshot.outcomes[2].word(),
-                workspaces = snapshot.outcomes[3].word(),
-                "prior-use snapshot"
-            );
-        });
         self.update.bind_window(self.process_window_id.0);
         if self.update.vote_enabled {
             self.update.initial_delay = Some(STARTUP_DELAY);
@@ -359,7 +369,7 @@ impl App {
             self.update.refresh_mirror();
             if let (Some(version), Some(tag)) = (self.update.cached, self.update.cached_generation)
             {
-                self.consider_auto_banner(version, tag);
+                self.consider_auto_banner(version, tag, Instant::now());
             }
             self.update.plan(Instant::now(), STARTUP_DELAY);
         }
@@ -381,7 +391,7 @@ impl App {
         }
         let now = Instant::now();
         if vote.enabled || vote.source == UpdateChecksSource::Environment {
-            self.update.onboarding_pending = false;
+            self.update.question_pending = false;
         }
         if (vote.enabled || vote.source == UpdateChecksSource::Environment)
             && matches!(
@@ -406,6 +416,7 @@ impl App {
             self.update.initial_delay = None;
             self.update.banner = None;
             self.update.pending_banner = None;
+            self.update.notice_recheck = None;
             self.update.cached = None;
         } else if !was && vote.enabled {
             self.update.initial_delay = Some(ENABLE_DELAY);
@@ -440,7 +451,7 @@ impl App {
         self.overlay.set_update_view(view);
     }
 
-    /// Per-window maintenance: open a waiting card or banner, expire the
+    /// Per-window maintenance: open a waiting question or banner, expire the
     /// banner, and ask the service for an automatic check when one is due.
     pub(in crate::native) fn update_maintenance(&mut self, now: Instant) {
         if self.update.consent == ConsentFlow::ReadyToOpen
@@ -452,10 +463,16 @@ impl App {
             self.overlay.open_update_consent();
             self.request_selection_redraw();
         }
-        if let Some(banner) = self.update.banner
-            && now.saturating_duration_since(banner.raised_at) >= BANNER_LIFETIME
+        if self
+            .update
+            .banner
+            .and_then(|banner| banner.expires_at())
+            .is_some_and(|at| now >= at)
         {
             self.update.banner = None;
+            if self.update.vote_enabled {
+                self.update.notice_recheck = Some(now + NOTICE_RECHECK);
+            }
             self.request_selection_redraw();
         }
         if let Some((version, generation)) = self.update.pending_banner
@@ -466,7 +483,18 @@ impl App {
             if self.update.service.generation_is_current(generation)
                 && self.update.service.claim_banner(version)
             {
-                self.present_banner(version, now, false, generation);
+                self.present_banner(version, now, generation);
+            }
+        }
+        if self.update.notice_recheck.is_some_and(|at| now >= at) {
+            self.update.notice_recheck = None;
+            self.update.refresh_mirror();
+            if self.update.banner.is_none()
+                && self.update.pending_banner.is_none()
+                && let (Some(version), Some(generation)) =
+                    (self.update.cached, self.update.cached_generation)
+            {
+                self.consider_auto_banner(version, generation, now);
             }
         }
         if self.update.repair_deadline.is_some_and(|at| now >= at)
@@ -497,11 +525,7 @@ impl App {
     pub(in crate::native) fn handle_update_changed(&mut self) {
         let now = Instant::now();
         let mut changed = false;
-        let previous_due = self
-            .update
-            .mirror
-            .as_ref()
-            .map(crate::update::policy::next_due);
+        let previous_due = self.update.mirror.as_ref().map(policy::next_due);
         let mut repaired = false;
         if let Some(completion) = self.update.service.completion()
             && completion.seq > self.update.seen_completion
@@ -517,19 +541,12 @@ impl App {
             changed = true;
         }
         self.update.refresh_mirror();
-        if repaired
-            && previous_due
-                != self
-                    .update
-                    .mirror
-                    .as_ref()
-                    .map(crate::update::policy::next_due)
-        {
+        if repaired && previous_due != self.update.mirror.as_ref().map(policy::next_due) {
             self.update.deadline = None;
         }
-        if self.update.onboarding_pending && self.update.service.display_snapshot().is_some() {
-            self.update.onboarding_pending = false;
-            self.update_after_onboarding();
+        if self.update.question_pending && self.update.service.display_snapshot().is_some() {
+            self.update.question_pending = false;
+            self.ask_about_update_checks();
             changed = true;
         }
         let _ = changed;
@@ -538,7 +555,7 @@ impl App {
             if let (Some(version), Some(generation)) =
                 (self.update.cached, self.update.cached_generation)
             {
-                self.consider_auto_banner(version, generation);
+                self.consider_auto_banner(version, generation, now);
             }
         }
         // After any worker ends (a finished check, or one the reservation
@@ -572,13 +589,13 @@ impl App {
                         if let Some(generation) = completion.generation
                             && self.update.service.claim_banner(version)
                         {
-                            self.present_banner(version, now, true, generation);
+                            self.present_banner(version, now, generation);
                         }
                     }
                 } else if let Some(version) = report.newer {
                     self.update.refresh_mirror();
                     if let Some(generation) = completion.generation {
-                        self.consider_auto_banner(version, generation);
+                        self.consider_auto_banner(version, generation, now);
                     }
                 }
             }
@@ -625,62 +642,80 @@ impl App {
                 self.raise_open_notice("Couldn't save the skipped version. Try again.".to_owned());
             }
         }
-        if done.write == StateWrite::Notice(NoticeState::Shown)
-            && self.update.consent == ConsentFlow::AwaitingMarker
-        {
+        if done.write == StateWrite::Ask && self.update.consent == ConsentFlow::AwaitingMarker {
             if self.update.vote_enabled || self.update.source == UpdateChecksSource::Environment {
                 self.update.consent = ConsentFlow::Presented;
-            } else if done.ok {
-                self.update.consent = ConsentFlow::ReadyToOpen;
-            } else {
-                // Fail closed: no card, checks stay off, one local notice.
+            } else if !done.ok {
+                // Fail closed and quietly: nothing was asked, checks stay off.
                 self.update.consent = ConsentFlow::Idle;
                 self.update.service.release_consent();
-                tracing::warn!("update-check notice: the state folder could not be written");
-                self.raise_open_notice(STATE_FOLDER_NOTICE.to_owned());
+                tracing::debug!("update-check question: not recorded, so not asked");
+            } else if self.update.typed {
+                self.withdraw_update_question();
+            } else {
+                self.update.consent = ConsentFlow::ReadyToOpen;
             }
         }
     }
 
-    /// An automatic result may become a banner: at most once per version, never
-    /// for a skipped version, never while checks are off.
-    fn consider_auto_banner(&mut self, version: Version, generation: u64) {
+    /// An automatic result may become a banner: at most once a day per version
+    /// until the user acts on it, never for a skipped version, never while
+    /// checks are off.
+    fn consider_auto_banner(&mut self, version: Version, generation: u64, now: Instant) {
         if !self.update.service.generation_is_current(generation) {
             return;
         }
         let Some(running) = Version::running() else {
             return;
         };
-        let state = self.update.mirror.as_ref();
-        let skipped = state.and_then(|state| state.skipped) == Some(version);
-        let seen = state
-            .and_then(|state| state.notified)
-            .is_some_and(|seen| seen >= version);
-        if !self.update.vote_enabled || skipped || seen || version <= running {
+        if !self.update.vote_enabled || version <= running {
             return;
+        }
+        let verdict = match (self.update.mirror.as_ref(), self.update.service.now_unix()) {
+            (Some(state), Some(now_unix)) => policy::announce(state, version, now_unix),
+            _ => Announce::Now,
+        };
+        match verdict {
+            Announce::Settled => return,
+            Announce::Later(secs) => {
+                self.update.notice_recheck =
+                    Some(now + NOTICE_RECHECK.min(Duration::from_secs(secs)));
+                return;
+            }
+            Announce::Now => {}
         }
         if self.overlay.is_open() || self.update.consent == ConsentFlow::AwaitingMarker {
             self.update.pending_banner = Some((version, generation));
             return;
         }
         if self.update.service.claim_banner(version) {
-            self.present_banner(version, Instant::now(), false, generation);
+            self.present_banner(version, now, generation);
+        } else {
+            // Another window is showing it.
+            self.update.notice_recheck = Some(now + NOTICE_RECHECK);
         }
     }
 
-    fn present_banner(&mut self, version: Version, now: Instant, manual: bool, generation: u64) {
+    fn present_banner(&mut self, version: Version, now: Instant, generation: u64) {
         self.update.banner = Some(Banner {
             version,
-            raised_at: now,
             generation,
+            remaining: BANNER_LIFETIME,
+            focused_since: self.focused.then_some(now),
         });
-        if !manual {
-            let _ = self
-                .update
-                .service
-                .spawn_write(StateWrite::Notified(version));
-        }
+        let _ = self
+            .update
+            .service
+            .spawn_write(StateWrite::Announced(version));
         self.request_selection_redraw();
+    }
+
+    /// The window gained or lost focus: the banner's time runs only while the
+    /// user can be looking at it.
+    pub(super) fn update_focus_changed(&mut self, focused: bool) {
+        if let Some(banner) = self.update.banner.as_mut() {
+            banner.focus_changed(focused, Instant::now());
+        }
     }
 
     /// Open `url` through the same allowlisted, argv-only opener the project
@@ -747,44 +782,85 @@ impl App {
                     }
                 }
             }
+            UpdateAction::HowToUpdate => {
+                self.flush_pending_overlay_settings();
+                if self.search.is_open() {
+                    self.close_search(true);
+                }
+                self.reset_pointer_state_for_overlay();
+                let steps = self.update.channel().steps();
+                self.overlay.open_update_steps(steps);
+            }
+            UpdateAction::CopyCommand => {
+                if let Some(command) = self.update.channel().steps().copy_text() {
+                    match self.clipboard.write_text(&command) {
+                        Some(()) => self.overlay.note_update_command_copied(),
+                        None => self.raise_open_notice("Couldn't copy the command.".to_owned()),
+                    }
+                }
+            }
             UpdateAction::InstallGuide => self.open_update_url(INSTALL_GUIDE_URL),
         }
         self.sync_update_surfaces();
         self.request_selection_redraw();
     }
 
-    // ----- the first-launch card -----
+    // ----- the question about update checks -----
 
-    /// The welcome card was dismissed and the config file now exists. If this
-    /// is a brand-new install, write the once-only marker (on a worker) and
-    /// open the card only if that write lands.
-    pub(in crate::native) fn update_after_onboarding(&mut self) {
-        if self.update.service.display_snapshot().is_none() {
-            self.update.onboarding_pending = true;
-            if self.update.service.request_snapshot().is_err() {
-                self.update.onboarding_pending = false;
-                self.raise_open_notice(STATE_FOLDER_NOTICE.to_owned());
-            }
-            return;
-        }
-        self.update.refresh_mirror();
-        if !self.update.eligibility().offers_card() || !self.update.service.claim_consent() {
-            return;
-        }
-        match self
-            .update
-            .service
-            .spawn_write(StateWrite::Notice(NoticeState::Shown))
-        {
-            Ok(()) => self.update.consent = ConsentFlow::AwaitingMarker,
-            Err(_) => {
-                self.update.service.release_consent();
-                self.raise_open_notice(STATE_FOLDER_NOTICE.to_owned());
-            }
+    /// Called once for the process's first window. `ordinary` is false when it
+    /// was started to run a command or to attach to a session; those launches,
+    /// later windows and later processes never ask. The question opens now, or
+    /// after the welcome card when that is on screen.
+    #[cfg_attr(test, allow(dead_code))]
+    pub(in crate::native) fn update_note_launch(&mut self, ordinary: bool) {
+        self.update.ordinary_launch = ordinary;
+        if !self.overlay.is_onboarding() {
+            self.ask_about_update_checks();
         }
     }
 
-    /// The card was answered. Keep off records the choice; Enable writes the
+    /// Ask whether to check for updates, if everything in [`Eligibility`]
+    /// holds. The once-only marker is written first, on a worker, and the card
+    /// opens only if that write lands.
+    pub(in crate::native) fn ask_about_update_checks(&mut self) {
+        if !self.update.ordinary_launch || self.update.typed || !CLIENT_COMPILED {
+            return;
+        }
+        if self.update.service.display_snapshot().is_none() {
+            self.update.question_pending = self.update.service.request_snapshot().is_ok();
+            return;
+        }
+        self.update.refresh_mirror();
+        let config = self.settings_reloader.config_path();
+        if !self.update.eligibility(config).asks() || !self.update.service.claim_consent() {
+            return;
+        }
+        match self.update.service.spawn_write(StateWrite::Ask) {
+            Ok(()) => self.update.consent = ConsentFlow::AwaitingMarker,
+            Err(_) => self.update.service.release_consent(),
+        }
+    }
+
+    /// The user started working in this window's terminal. A question that is
+    /// not on screen yet waits for the next launch.
+    pub(super) fn note_typing_before_update_question(&mut self) {
+        if self.update.typed {
+            return;
+        }
+        self.update.typed = true;
+        self.update.question_pending = false;
+        if self.update.consent == ConsentFlow::ReadyToOpen {
+            self.withdraw_update_question();
+        }
+    }
+
+    /// The marker was written but the card never opened: take it back.
+    fn withdraw_update_question(&mut self) {
+        self.update.consent = ConsentFlow::Idle;
+        let _ = self.update.service.spawn_write(StateWrite::Unask);
+    }
+
+    /// The question was answered. No thanks records the choice; Yes writes the
     /// setting first and only then records it, and the live apply registers the
     /// vote and plans the first check.
     pub(super) fn apply_update_consent(&mut self, decision: Decision) {
@@ -887,7 +963,16 @@ impl App {
             return false;
         };
         self.update.swallow_banner_release = true;
+        // Any action on the notice settles this version: it does not come back.
+        if let Some(banner) = self.update.banner {
+            self.update.notice_recheck = None;
+            let _ = self
+                .update
+                .service
+                .spawn_write(StateWrite::Notified(banner.version));
+        }
         match zone {
+            BannerZone::HowToUpdate => self.apply_update_action(UpdateAction::HowToUpdate),
             BannerZone::ViewRelease => self.apply_update_action(UpdateAction::ViewRelease),
             BannerZone::SkipVersion => self.apply_update_action(UpdateAction::SkipVersion),
             BannerZone::Dismiss => {
@@ -911,8 +996,8 @@ impl App {
     // ----- shortcuts -----
 
     /// The Command Palette's update entries: Check for updates is always
-    /// offered (when the client is compiled in); View release and Skip this
-    /// version only while a newer release is held.
+    /// offered (when the client is compiled in); How to update, View release and
+    /// Skip this version only while a newer release is held.
     pub(super) fn update_palette_rows(&self) -> crate::native::palette_overlay::UpdatePaletteRows {
         crate::native::palette_overlay::UpdatePaletteRows {
             check: CLIENT_COMPILED,
@@ -961,12 +1046,14 @@ impl App {
         self.update.kit.scratch.path().join("state").exists()
     }
 
-    /// Make this window look like a brand-new install's first window.
-    pub(in crate::native) fn make_first_run_eligible_for_test(&mut self) {
-        self.update.fresh_known = true;
-        self.update.config_absent_at_start = true;
-        self.update.config_path_resolvable = true;
+    /// Make this the first window of an ordinary launch, without asking yet.
+    pub(in crate::native) fn make_ordinary_launch_for_test(&mut self) {
+        self.update.ordinary_launch = true;
         runtime::set_primary(true);
+    }
+
+    pub(in crate::native) fn set_update_channel_for_test(&mut self, channel: Channel) {
+        self.update.channel = OnceCell::from(channel);
     }
 
     pub(in crate::native) fn update_consent_flow_for_test(&self) -> ConsentFlow {

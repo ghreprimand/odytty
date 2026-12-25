@@ -11,7 +11,6 @@ mod gate;
 #[cfg(feature = "update-check")]
 mod linearize;
 mod policy;
-mod prior_use;
 mod schedule;
 mod service;
 mod state;

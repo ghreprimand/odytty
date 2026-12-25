@@ -264,7 +264,7 @@ case "$kind" in
         if have dnf; then
             run_priv dnf install -y "./$artifact"
         elif have zypper; then
-            run_priv zypper --non-interactive --allow-unsigned-rpm install "./$artifact"
+            run_priv zypper --non-interactive install --allow-unsigned-rpm "./$artifact"
         else
             # -U upgrades an installed version; -i beside an older version
             # conflicts on the shared files.

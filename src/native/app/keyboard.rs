@@ -15,6 +15,25 @@
 use super::platform_opener::OpenerOs;
 use super::*;
 
+/// A key that types nothing and does nothing on its own.
+fn is_modifier_key(key: &WinitKey) -> bool {
+    matches!(
+        key,
+        WinitKey::Named(
+            NamedKey::Shift
+                | NamedKey::Control
+                | NamedKey::Alt
+                | NamedKey::AltGraph
+                | NamedKey::Super
+                | NamedKey::Meta
+                | NamedKey::Hyper
+                | NamedKey::Fn
+                | NamedKey::CapsLock
+                | NamedKey::NumLock
+        )
+    )
+}
+
 impl App {
     #[cfg(test)]
     pub(super) fn handle_key_event(
@@ -74,6 +93,12 @@ impl App {
                 self.locally_consumed_keys.len() != before
             }
         };
+        if event_type != KeyEventType::Release
+            && !self.overlay.is_open()
+            && !is_modifier_key(&logical)
+        {
+            self.note_typing_before_update_question();
+        }
         self.key_reached_pty_encoder = false;
         self.route_key_event(
             logical,
@@ -1002,7 +1027,7 @@ impl App {
     }
 
     pub(super) fn handle_overlay_key(&mut self, logical: &WinitKey, event_type: KeyEventType) {
-        // The first-launch update-check card is answered by key presses only: a
+        // The update-check question is answered by key presses only: a
         // held Enter from the welcome card (repeat) or a release must not
         // answer a question the user has not read yet.
         if self.overlay.is_update_consent() && event_type != KeyEventType::Press {
@@ -1036,13 +1061,13 @@ impl App {
 
         self.commit_context_menu_scroll();
         self.sync_update_surfaces();
-        if self.overlay.is_update_consent() {
+        if self.overlay.is_update_card() {
             let (columns, rows) = self.overlay_grid_dims();
             if let Some(rect) = overlay_rect(&self.overlay, columns, rows) {
                 self.overlay
-                    .set_update_consent_size(rect.body_width, rect.body_height);
+                    .set_update_card_size(rect.body_width, rect.body_height);
             } else {
-                self.overlay.set_update_consent_size(0, 0);
+                self.overlay.set_update_card_size(0, 0);
             }
         }
         let outcome = self.overlay.handle_input(input);

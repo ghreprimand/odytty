@@ -140,6 +140,7 @@ impl App {
             }
             return;
         }
+        self.note_typing_before_update_question();
         if self.search.is_open() {
             self.handle_search_key(WinitKey::Character(text.into()));
             return;

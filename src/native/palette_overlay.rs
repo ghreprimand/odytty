@@ -126,7 +126,9 @@ impl PaletteOverlay {
         entries.retain(|entry| match entry.selection() {
             crate::palette::PaletteSelection::Action { id } => match id.as_str() {
                 "update-check" => workspaces.update_rows.check,
-                "update-view-release" | "update-skip-version" => workspaces.update_rows.release,
+                "update-how-to" | "update-view-release" | "update-skip-version" => {
+                    workspaces.update_rows.release
+                }
                 _ => true,
             },
             crate::palette::PaletteSelection::TypeText { .. } => true,
@@ -446,8 +448,8 @@ pub(super) const MOVE_PANE_NEW_WINDOW_ID: &str = "move-pane-new-window";
 pub(super) const MOVE_PANE_TO_WINDOW_ID: &str = "move-pane-to-window";
 
 /// Which update entries the palette offers. "Check for updates" is always
-/// listed when the client is compiled in; "View release" and "Skip this
-/// version" only while a newer release is held, so no row is ever a dead end.
+/// listed when the client is compiled in; "How to update", "View release" and
+/// "Skip this version" only while a newer release is held, so no row is ever a dead end.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct UpdatePaletteRows {
     pub(super) check: bool,

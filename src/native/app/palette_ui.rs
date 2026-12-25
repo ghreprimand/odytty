@@ -216,6 +216,9 @@ impl App {
             PaletteAction::CheckForUpdates => {
                 self.apply_update_action(crate::update::view::UpdateAction::CheckNow)
             }
+            PaletteAction::HowToUpdate => {
+                self.apply_update_action(crate::update::view::UpdateAction::HowToUpdate)
+            }
             PaletteAction::ViewRelease => {
                 self.apply_update_action(crate::update::view::UpdateAction::ViewRelease)
             }

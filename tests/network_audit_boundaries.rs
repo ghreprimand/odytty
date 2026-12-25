@@ -356,7 +356,7 @@ fn only_the_explicit_handlers_may_make_a_manual_request_token() {
 }
 
 #[test]
-fn only_three_github_addresses_exist_in_the_update_code_and_only_one_is_fetched() {
+fn only_the_listed_github_addresses_exist_in_the_update_code_and_only_one_is_fetched() {
     let mut found = Vec::new();
     for (rel, text) in source_files() {
         if !rel.starts_with("src/update/") || is_update_test_file(&rel) {
@@ -378,6 +378,8 @@ fn only_three_github_addresses_exist_in_the_update_code_and_only_one_is_fetched(
         [
             // Opened in the user's browser on request, never fetched.
             "src/update/channel.rs: https://github.com/ghreprimand/odytty/blob/master/docs/install.md",
+            // Part of the installer command the user copies, never fetched.
+            "src/update/channel.rs: https://raw.githubusercontent.com/ghreprimand/odytty/master/dist/install.sh",
             // The one address OdyTTY fetches.
             "src/update/release.rs: https://api.github.com/repos/ghreprimand/odytty/releases/latest",
             // The release page, built from the parsed version and opened on request.

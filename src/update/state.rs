@@ -36,26 +36,34 @@ const FORMAT: &str = "1";
 const STATE_FILE: &str = "update-state";
 const LOCK_FILE: &str = "update-state.lock";
 
-/// How the first-launch consent notice was handled.
+/// How the once-only question about update checks was handled.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NoticeState {
     /// The card was presented (written before it opens).
     Shown,
-    /// The user kept checks off.
+    /// The user answered No thanks.
     Declined,
-    /// The user enabled checks from the card.
+    /// The user answered Yes.
     Enabled,
-    /// An existing install: no card is shown.
-    Existing,
+    /// Not asked yet. Saved as `existing`, the word earlier versions reserved.
+    NotAsked,
 }
 
 impl NoticeState {
+    /// The question was shown, answered or not, so it is not asked again.
+    pub(crate) fn asked(self) -> bool {
+        match self {
+            Self::Shown | Self::Declined | Self::Enabled => true,
+            Self::NotAsked => false,
+        }
+    }
+
     fn as_str(self) -> &'static str {
         match self {
             Self::Shown => "shown",
             Self::Declined => "declined",
             Self::Enabled => "enabled",
-            Self::Existing => "existing",
+            Self::NotAsked => "existing",
         }
     }
 
@@ -64,7 +72,7 @@ impl NoticeState {
             "shown" => Some(Self::Shown),
             "declined" => Some(Self::Declined),
             "enabled" => Some(Self::Enabled),
-            "existing" => Some(Self::Existing),
+            "existing" => Some(Self::NotAsked),
             _ => None,
         }
     }
@@ -76,8 +84,14 @@ pub(crate) struct UpdateState {
     pub(crate) notice: Option<NoticeState>,
     /// A version the user chose to skip.
     pub(crate) skipped: Option<Version>,
-    /// The highest version whose banner was presented.
+    /// The highest version whose notice is settled: the user acted on it, or
+    /// v0.17.6, which announced each version once, showed it. Never announced
+    /// again.
     pub(crate) notified: Option<Version>,
+    /// The version whose notice was last shown, and when. Until it is settled
+    /// it comes back, at most once a day.
+    pub(crate) announced: Option<Version>,
+    pub(crate) announced_at: u64,
     pub(crate) last_attempt: u64,
     /// Cross-process single-flight marker; expires on its own.
     pub(crate) in_flight_until: u64,
@@ -151,6 +165,8 @@ impl UpdateState {
                 "notice" => state.notice = Some(NoticeState::parse(value)?),
                 "skipped" => state.skipped = Some(Version::parse_plain(value).ok()?),
                 "notified" => state.notified = Some(Version::parse_plain(value).ok()?),
+                "announced" => state.announced = Some(Version::parse_plain(value).ok()?),
+                "announced_at" => state.announced_at = parse_number(value)?,
                 "latest" => state.latest = Some(Version::parse_plain(value).ok()?),
                 "last_attempt" => state.last_attempt = parse_number(value)?,
                 "in_flight_until" => state.in_flight_until = parse_number(value)?,
@@ -177,6 +193,10 @@ impl UpdateState {
         }
         if let Some(version) = self.notified {
             out.push_str(&format!("notified={version}\n"));
+        }
+        if let Some(version) = self.announced {
+            out.push_str(&format!("announced={version}\n"));
+            out.push_str(&format!("announced_at={}\n", self.announced_at));
         }
         out.push_str(&format!("last_attempt={}\n", self.last_attempt));
         out.push_str(&format!("in_flight_until={}\n", self.in_flight_until));

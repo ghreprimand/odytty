@@ -42,9 +42,8 @@ explicit platform notice.
 `update_checks_enabled` (default off; `ODYTTY_UPDATE_CHECKS_ENABLED`) lets
 OdyTTY automatically ask api.github.com at most once a day for the public
 latest-release record and
-show a notice with View release and Skip this version. It is off on every
-platform and for every existing config, a brand-new install is asked once on
-first launch, and the switch lives in Settings, Updates next to a Check for
+show a notice with How to update, View release and Skip this version. It is off
+on every platform until you turn it on, OdyTTY asks about it once, and the switch lives in Settings, Updates next to a Check for
 updates action that works with it off. Manual checks have a 30-second cooldown.
 The request carries a fixed User-Agent and no user or device identifier of its
 own. GitHub sees the network address and timing; a proxy or network operator can

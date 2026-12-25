@@ -93,6 +93,16 @@ pub(crate) fn resolve_update_checks_at(
     resolve_update_checks_from(env_value, config_value)
 }
 
+/// Whether the config file at `path` states `update_checks_enabled`, on, off or
+/// otherwise. `None` when the file exists but cannot be read.
+pub(crate) fn config_states_update_checks(path: &Path) -> Option<bool> {
+    match ConfigValues::read(path, |_| {}) {
+        Ok(values) => Some(values.get(UPDATE_CHECKS_ENABLED_ENV).is_some()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(false),
+        Err(_) => None,
+    }
+}
+
 /// Resolve from the real process environment and the real config path.
 #[cfg(not(test))]
 pub(crate) fn resolve_update_checks_from_disk_and_env() -> UpdateChecksResolution {

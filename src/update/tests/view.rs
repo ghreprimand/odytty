@@ -214,43 +214,31 @@ fn ages_are_coarse() {
 }
 
 #[test]
-fn the_banner_drops_dismiss_first_then_uses_the_short_form() {
-    let wide = banner_layout(NEWER, 120);
-    assert_eq!(
-        wide.text,
-        "OdyTTY 0.18.0 is available. View release | Skip this version | Dismiss"
-    );
-    assert_eq!(wide.origin, 1);
-    let zones: Vec<_> = wide.zones.iter().map(|(zone, _)| *zone).collect();
-    assert_eq!(
-        zones,
-        [
-            BannerZone::ViewRelease,
-            BannerZone::SkipVersion,
-            BannerZone::Dismiss
-        ]
-    );
-
-    let medium = banner_layout(NEWER, 62);
-    assert_eq!(
-        medium.text,
-        "OdyTTY 0.18.0 is available. View release | Skip this version"
-    );
-    assert!(
-        medium
-            .zones
-            .iter()
-            .all(|(zone, _)| *zone != BannerZone::Dismiss)
-    );
-
-    let narrow = banner_layout(NEWER, 40);
-    assert_eq!(narrow.text, "0.18.0 available | View | Skip");
-    assert_eq!(narrow.zones.len(), 2);
+fn the_banner_drops_dismiss_first_and_how_to_update_last() {
+    for (columns, text) in [
+        (
+            120,
+            "OdyTTY 0.18.0 is available. How to update | View release | Skip this version | Dismiss",
+        ),
+        (
+            80,
+            "OdyTTY 0.18.0 is available. How to update | View release | Skip this version",
+        ),
+        (60, "0.18.0 available | How to update | View | Skip"),
+        (42, "0.18.0 available | How to update | View"),
+        (36, "0.18.0 available | How to update"),
+        (20, "How to update"),
+    ] {
+        let layout = banner_layout(NEWER, columns);
+        assert_eq!(layout.text, text, "{columns} columns");
+        assert_eq!(layout.zones[0].0, BannerZone::HowToUpdate);
+        assert_eq!(layout.origin, 1);
+    }
 }
 
 #[test]
 fn zones_are_exactly_the_columns_the_text_paints_them_at() {
-    for columns in [40, 52, 60, 80, 120] {
+    for columns in [20, 36, 40, 52, 60, 80, 120] {
         let layout = banner_layout(NEWER, columns);
         let cells: Vec<char> = layout.text.chars().collect();
         for (zone, range) in &layout.zones {
@@ -258,6 +246,7 @@ fn zones_are_exactly_the_columns_the_text_paints_them_at() {
                 .iter()
                 .collect();
             let expected = match zone {
+                BannerZone::HowToUpdate if label == "How to update" => true,
                 BannerZone::ViewRelease if label == "View release" || label == "View" => true,
                 BannerZone::SkipVersion if label == "Skip this version" || label == "Skip" => true,
                 BannerZone::Dismiss if label == "Dismiss" => true,
@@ -270,10 +259,13 @@ fn zones_are_exactly_the_columns_the_text_paints_them_at() {
             }
         }
         // The separators and the sentence are not zones.
-        assert_eq!(layout.zone_at(layout.origin), None);
+        assert_eq!(
+            layout.zone_at(layout.origin).is_none(),
+            layout.zones[0].1.start != layout.origin
+        );
         assert_eq!(layout.zone_at(0), None);
         assert_eq!(layout.zone_at(layout.origin + cells.len()), None);
-        // At 40 columns and up the whole banner fits (the short form at 40).
+        // The whole banner fits.
         assert!(layout.origin + cells.len() <= columns, "{columns}");
     }
 }

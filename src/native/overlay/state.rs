@@ -133,11 +133,14 @@ pub(in crate::native) struct OverlayUi {
     /// them beside it. `None` when the dialog is not open. It keys the render
     /// signature through `dialog_payload`.
     pub(super) confirm_open_layout: Option<String>,
-    /// Which button of the first-launch update-check card has focus. Starts on
-    /// Keep off every time the card opens.
-    pub(super) update_consent_focus: crate::update::consent::Decision,
-    pub(super) update_consent_scroll: usize,
-    pub(super) update_consent_size: (usize, usize),
+    /// The selected answer to the update-check question. None every time it
+    /// opens, so keys meant for the shell cannot turn checks on.
+    pub(super) update_consent_focus: Option<crate::update::consent::Decision>,
+    /// The How to update card. `None` when it is not open.
+    pub(super) update_steps: Option<super::update_steps::UpdateStepsCard>,
+    /// Scroll offset and body size of whichever update card is open.
+    pub(super) update_card_scroll: usize,
+    pub(super) update_card_size: (usize, usize),
 }
 
 impl Default for OverlayUi {
@@ -183,9 +186,10 @@ impl OverlayUi {
             confirm_remove_host: None,
             confirm_overwrite_layout: None,
             confirm_open_layout: None,
-            update_consent_focus: crate::update::consent::Decision::KeepOff,
-            update_consent_scroll: 0,
-            update_consent_size: (0, 0),
+            update_consent_focus: None,
+            update_steps: None,
+            update_card_scroll: 0,
+            update_card_size: (0, 0),
         }
     }
 
@@ -358,7 +362,8 @@ impl OverlayUi {
         self.confirm_remove_host = None;
         self.confirm_overwrite_layout = None;
         self.confirm_open_layout = None;
-        self.update_consent_focus = crate::update::consent::Decision::KeepOff;
+        self.update_consent_focus = None;
+        self.update_steps = None;
     }
 
     pub(in crate::native) fn open_theme_picker(&mut self, settings: &Settings) {
@@ -690,7 +695,12 @@ impl OverlayUi {
         self.open && self.mode == OverlayMode::ConfirmOverwriteLayout
     }
 
-    /// Whether the first-launch update-check card is the active overlay.
+    /// Whether the first-run welcome card is the active overlay.
+    pub(in crate::native) fn is_onboarding(&self) -> bool {
+        self.open && self.mode == OverlayMode::Onboarding
+    }
+
+    /// Whether the update-check question is the active overlay.
     pub(in crate::native) fn is_update_consent(&self) -> bool {
         self.open && self.mode == OverlayMode::UpdateConsent
     }
@@ -850,6 +860,7 @@ impl OverlayUi {
             | OverlayMode::ConfirmRemoveHost
             | OverlayMode::ConfirmOverwriteLayout
             | OverlayMode::UpdateConsent
+            | OverlayMode::UpdateSteps
             | OverlayMode::ConfirmOpenLayout => {}
             OverlayMode::ConnectionForm => {}
         }
@@ -897,6 +908,7 @@ impl OverlayUi {
             | OverlayMode::ConfirmRemoveHost
             | OverlayMode::ConfirmOverwriteLayout
             | OverlayMode::UpdateConsent
+            | OverlayMode::UpdateSteps
             | OverlayMode::ConfirmOpenLayout => {}
             OverlayMode::ConnectionForm => {}
         }

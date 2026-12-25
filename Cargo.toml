@@ -270,6 +270,8 @@ assets = [
     ["dist/icons/hicolor/128x128/apps/io.unfinished_works.odytty.png", "usr/share/icons/hicolor/128x128/apps/", "644"],
     ["dist/icons/hicolor/256x256/apps/io.unfinished_works.odytty.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
     ["dist/icons/hicolor/scalable/apps/io.unfinished_works.odytty.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+    # Tells the update notice how this copy was installed.
+    ["dist/linux/install-method/deb", "usr/share/odytty/install-method", "644"],
     ["README.md", "usr/share/doc/odytty/README.md", "644"],
     ["NOTICE", "usr/share/doc/odytty/NOTICE", "644"],
     ["THIRD-PARTY-LICENSES", "usr/share/doc/odytty/THIRD-PARTY-LICENSES", "644"],
@@ -303,6 +305,7 @@ assets = [
     { source = "dist/icons/hicolor/128x128/apps/io.unfinished_works.odytty.png", dest = "/usr/share/icons/hicolor/128x128/apps/io.unfinished_works.odytty.png", mode = "644" },
     { source = "dist/icons/hicolor/256x256/apps/io.unfinished_works.odytty.png", dest = "/usr/share/icons/hicolor/256x256/apps/io.unfinished_works.odytty.png", mode = "644" },
     { source = "dist/icons/hicolor/scalable/apps/io.unfinished_works.odytty.svg", dest = "/usr/share/icons/hicolor/scalable/apps/io.unfinished_works.odytty.svg", mode = "644" },
+    { source = "dist/linux/install-method/rpm", dest = "/usr/share/odytty/install-method", mode = "644" },
     { source = "README.md", dest = "/usr/share/doc/odytty/README.md", mode = "644" },
     { source = "NOTICE", dest = "/usr/share/doc/odytty/NOTICE", mode = "644" },
     { source = "THIRD-PARTY-LICENSES", dest = "/usr/share/doc/odytty/THIRD-PARTY-LICENSES", mode = "644" },

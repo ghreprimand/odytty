@@ -336,7 +336,7 @@ pub(super) fn tail_setting_rows(settings: &Settings) -> Vec<SettingInfo> {
             env: UPDATE_CHECKS_ENABLED_ENV,
             name: "Automatic update checks",
             value: bool_display(settings.update_checks_enabled).to_owned(),
-            description: "Checks api.github.com once a day for a newer OdyTTY release and shows a notice with View release and Skip this version. Off by default. The request carries a fixed name and no OdyTTY version, system, or user or device identifier supplied by OdyTTY; GitHub sees your network address and the time, and a proxy or network operator can see the host. The release information is fetched and read for its version; no update is downloaded or installed. The environment variable ODYTTY_UPDATE_CHECKS_ENABLED overrides this setting. Check for updates, below, works with this off.",
+            description: "Checks api.github.com once a day for a newer OdyTTY release and shows a notice with How to update, View release and Skip this version. Off by default. The request carries a fixed name and no OdyTTY version, system, or user or device identifier supplied by OdyTTY; GitHub sees your network address and the time, and a proxy or network operator can see the host. The release information is fetched and read for its version; no update is downloaded or installed. The environment variable ODYTTY_UPDATE_CHECKS_ENABLED overrides this setting. Check for updates, below, works with this off.",
             kind: SettingKind::Bool,
             range: None,
             options: &["on", "off"],

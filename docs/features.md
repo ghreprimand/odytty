@@ -2745,20 +2745,26 @@ exercise Unix.
 
 ## Update Notifications
 
-OdyTTY can tell you when a newer release exists. It is off by default, on every
-platform and for every existing config, and it never downloads or installs an
+OdyTTY can tell you when a newer release exists. It is off by default on every
+platform, and it never downloads or installs an
 update.
 
-- **Turning it on.** A brand-new install asks once, after the welcome card:
-  Keep off (the initial choice, and what Esc does) or Enable checks. In a short
-  window, use the arrow keys, Page Down, or the mouse wheel to read the full
-  notice and reach the choices. A window too narrow for both choices must be
-  widened before enabling. Everyone else finds the same switch in Settings,
+- **Turning it on.** OdyTTY asks once: after the welcome card on a new install,
+  or at the first ordinary launch after an update. No answer is selected when
+  the question opens. Click **Yes, check for updates** or **No thanks**, or
+  select one with Tab or the left and right arrow keys and press Enter; the
+  first press selects No thanks. Esc means No thanks. In a short window, use the
+  up and down arrow keys, Page Down, or the mouse wheel to read the full text and
+  reach the choices. A window too narrow for both choices must be widened before
+  answering. The question is not asked if the setting is already in the config
+  file or the environment, if OdyTTY was started to run a command (`-e`) or
+  attach to a session, in a second window or process, or if its state directory
+  cannot be used. If you type before it opens, it waits for the next launch.
+  The same switch is in Settings,
   Updates, **Automatic update checks**,
-  or sets `update_checks_enabled = on` in `odytty.conf`. The environment
+  or set `update_checks_enabled = on` in `odytty.conf`. The environment
   variable `ODYTTY_UPDATE_CHECKS_ENABLED` overrides the config file, on or off;
-  Settings says so when it is in charge. An existing install is never asked,
-  and neither is a machine where OdyTTY cannot tell whether it has run before.
+  Settings says so when it is in charge.
 - **What a check does.** An automatic check runs at most once a day on a
   background thread. OdyTTY makes one HTTPS request to api.github.com for the
   public latest-release record, with a 5 second limit and a 64 KiB size cap, and reads only the
@@ -2774,17 +2780,27 @@ update.
   setting. Manual checks have a 30-second cooldown. Its result is shown in plain
   words, including why nothing was checked.
 - **The notice.** A newer stable release shows a one-row banner over the top
-  row for 30 seconds with **View release**, **Skip this version** and
-  **Dismiss**. Everything the banner offers is also in Settings, Updates (rows
-  **View release** and **Skip this version**, while the result remains current),
-  and in the command palette. An automatic result appears at most once per version,
-  never for a skipped version, and never while checks are off. A manual result
+  row with **How to update**, **View release**, **Skip this version** and
+  **Dismiss**. A narrow window drops Dismiss first and How to update last. The
+  banner stays for 30 seconds, counted only while the window has focus. If you
+  use none of its actions, it comes back, at most once a day, until you do, skip
+  the version, turn checks off, or update. A version that v0.17.6 already
+  announced is not announced again. How to update, View release and Skip this
+  version are also in Settings, Updates (rows **Update step**,
+  **View release** and **Skip this version**, the last two while the result
+  remains current), and in the command palette. An automatic result is never shown
+  for a skipped version or while checks are off. A manual result
   is shown even when automatic checks are off, until a later revocation or skip.
   If a skip cannot be saved, the result stays available and a notice says to
   try again.
-- **How to update.** The Update step row names the update command when OdyTTY
-  can tell how this copy was installed (AppImage, Scoop, Homebrew cask or
-  formula) and otherwise points to the [install guide](install.md#update-notifications).
+- **How to update.** Shows the steps for this copy, a button that copies the
+  command, and a button that opens the [install guide](install.md#update-notifications).
+  OdyTTY never runs the command. It knows the steps for the AppImage, Scoop, and
+  the Homebrew cask and formula, and for the project's own `.deb`, `.rpm` and AUR
+  packages, which install a small file, `/usr/share/odytty/install-method`, that
+  says which one they are. Any other copy, including a package from v0.17.6 or
+  earlier or one built from your own recipe, is told to update the way it was
+  installed. The Update step row in Settings shows the same text.
   Package sources can lag a release by a short time.
 - **Turning it off.** Switching the setting off stops new requests at once,
   discards a result that was still arriving, and removes the banner. The
@@ -2793,8 +2809,8 @@ update.
   The attempt and failure schedule is kept, so turning the setting off and on
   is not a way around the check interval.
 - **State.** A small file in the state directory (`update-state`, owner-private
-  on Unix) holds the once-only notice marker, the skipped and announced
-  versions, the schedule, and the last result. It never holds the setting.
+  on Unix) holds the once-only question marker, the skipped, announced
+  and settled versions, the schedule, and the last result. It never holds the setting.
 
 See [Privacy And Data Posture](../SPEC.md#privacy-and-data-posture) and the
 [threat model](threat-model.md#b26---optional-update-check).

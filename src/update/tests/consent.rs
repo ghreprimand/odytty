@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The consent card: wording, layout at every size, and click targets.
+//! The question: wording, who is asked, and the layout both cards share.
 
-use crate::update::consent::{COMPACT, Decision, ENABLE, KEEP_OFF, PARAGRAPHS, TITLE, hit, layout};
+use crate::update::card::{layout, viewport};
+use crate::update::consent::{
+    CARD, Decision, Eligibility, NO, PARAGRAPHS, TITLE, YES, next_selection,
+};
 
 fn all_text() -> String {
     let mut text = String::from(TITLE);
-    for part in PARAGRAPHS.iter().chain(COMPACT) {
+    for part in PARAGRAPHS {
         text.push('\n');
         text.push_str(part);
     }
@@ -13,27 +16,43 @@ fn all_text() -> String {
 }
 
 #[test]
-fn the_card_names_the_host_the_visible_facts_and_the_limits() {
+fn the_card_states_what_is_sent_who_sees_it_and_the_limits() {
     let text = all_text();
     for required in [
         "api.github.com",
-        "No update is downloaded or installed",
-        "network address",
-        "the time of the request",
-        "OdyTTY-update-check",
-        "proxy or network operator",
-        "usage data",
-        "your OdyTTY version",
-        "user or device identifier supplied by OdyTTY",
-        "stores no cookies",
+        "once a day",
+        "never downloads or installs an update",
+        "GitHub sees your network address",
+        "that OdyTTY is asking",
+        "nothing about you, your system or your terminal",
+        "stay off unless you say yes",
         "Settings, Updates",
-        "off unless you turn it on",
     ] {
-        assert!(
-            text.to_ascii_lowercase()
-                .contains(&required.to_ascii_lowercase()),
-            "missing: {required}"
-        );
+        assert!(text.contains(required), "missing: {required}");
+    }
+}
+
+#[test]
+fn the_facts_too_long_for_the_card_are_in_both_guides() {
+    for guide in [
+        include_str!("../../../docs/features.md"),
+        include_str!("../../../docs/install.md"),
+    ] {
+        let from = guide.find("## Update Notifications").expect("section");
+        let text = guide[from..]
+            .split_whitespace()
+            .take(700)
+            .collect::<Vec<_>>()
+            .join(" ");
+        for required in [
+            "network address",
+            "proxy or network operator",
+            "user or device identifier",
+            "`OdyTTY-update-check`",
+            "no cookies are stored",
+        ] {
+            assert!(text.contains(required), "missing: {required}");
+        }
     }
 }
 
@@ -53,182 +72,102 @@ fn the_card_makes_no_claim_the_design_forbids() {
     }
 }
 
-#[cfg(feature = "update-check")]
 #[test]
-fn the_name_on_the_card_is_the_name_on_the_wire() {
-    assert!(all_text().contains(crate::update::ureq_client::USER_AGENT));
-}
-
-#[test]
-fn every_size_gets_whole_words_and_the_buttons_on_the_last_row() {
+fn every_size_gets_whole_words_and_whole_buttons_or_none() {
     for width in [20, 30, 36, 40, 50, 66, 70, 100] {
         for height in [4, 6, 8, 12, 18, 30] {
-            for focus in [Decision::KeepOff, Decision::Enable] {
-                let card = layout(width, height, focus);
-                assert_eq!(card.button_row, card.lines.len() - 1);
-                let visible = crate::update::consent::viewport(width, height, focus, 0);
-                assert!(visible.lines.len() <= height, "{width}x{height}");
-                assert!(
-                    visible
-                        .lines
-                        .iter()
-                        .all(|line| line.chars().count() <= width.max(12))
-                );
-                let last = &card.lines[card.button_row];
-                assert!(last.contains(KEEP_OFF) && last.contains(ENABLE));
-                // Every non-button line fits the width.
-                for line in &card.lines[..card.button_row] {
-                    assert!(line.chars().count() <= width.max(12), "{width}: {line:?}");
-                }
-                // No word of the source text is lost (full or compact).
-                let source: Vec<&str> = if card.compact { COMPACT } else { PARAGRAPHS }
+            let card = layout(&CARD, width, height, None);
+            let visible = viewport(&CARD, width, height, None, 0);
+            assert!(visible.lines.len() <= height, "{width}x{height}");
+            assert!(
+                visible
+                    .lines
                     .iter()
-                    .flat_map(|paragraph| paragraph.split_whitespace())
-                    .collect();
-                let shown = card.lines[..card.button_row].join(" ");
-                let shown = shown.split_whitespace().collect::<Vec<_>>().join("");
-                let expected = source.join("");
-                assert_eq!(shown, expected, "{width}x{height} dropped text");
+                    .all(|line| line.chars().count() <= width)
+            );
+            if visible.buttons_visible() {
+                let row = &visible.lines[visible.button_row];
+                assert!(row.contains("Yes") && row.contains(NO), "{row:?}");
             }
+            // No word of the source text is lost.
+            let shown = card.lines[..card.button_row].join(" ");
+            let shown = shown.split_whitespace().collect::<String>();
+            let expected = PARAGRAPHS.join(" ");
+            assert_eq!(shown, expected.split_whitespace().collect::<String>());
         }
     }
 }
 
 #[test]
-fn a_short_window_falls_back_to_the_three_line_summary() {
-    let tall = layout(70, 40, Decision::KeepOff);
-    assert!(!tall.compact);
-    let short = layout(70, 8, Decision::KeepOff);
-    assert!(short.compact);
-    let text = short.lines.join(" ");
-    for required in [
-        "api.github.com",
-        "network address",
-        "terminal content",
-        "usage data",
-        "identifier supplied by OdyTTY",
-        "Settings, Updates",
-    ] {
-        assert!(text.contains(required), "missing {required}: {text}");
-    }
+fn the_labels_get_shorter_when_the_window_is_narrow() {
+    let wide = layout(&CARD, 72, 30, None);
+    assert_eq!(wide.lines[wide.button_row], format!("[ {YES} ]   [ {NO} ]"));
+    let narrow = layout(&CARD, 36, 30, None);
+    assert_eq!(narrow.lines[narrow.button_row], format!("[ Yes ] [ {NO} ]"));
 }
 
 #[test]
 fn clicks_land_on_the_button_they_cover_and_nowhere_else() {
-    for focus in [Decision::KeepOff, Decision::Enable] {
-        let card = layout(70, 30, focus);
+    for width in [36, 70] {
+        let card = layout(&CARD, width, 30, None);
         let row = card.button_row;
-        for col in card.keep_off.clone() {
-            assert_eq!(hit(&card, row, col), Some(Decision::KeepOff));
-        }
-        for col in card.enable.clone() {
-            assert_eq!(hit(&card, row, col), Some(Decision::Enable));
-        }
-        // The gap, the text above, and past the end are inert.
-        assert_eq!(hit(&card, row, card.keep_off.end), None);
-        assert_eq!(hit(&card, row, card.enable.end), None);
-        assert_eq!(hit(&card, row - 1, 1), None);
-        assert_eq!(hit(&card, 0, 1), None);
-        assert_eq!(hit(&card, row + 1, 1), None);
-        // The painted text really has each label under its columns.
         let chars: Vec<char> = card.lines[row].chars().collect();
-        let keep: String = chars[card.keep_off.clone()].iter().collect();
-        let enable: String = chars[card.enable.clone()].iter().collect();
-        assert!(keep.contains(KEEP_OFF), "{keep:?}");
-        assert!(enable.contains(ENABLE), "{enable:?}");
+        for (decision, columns) in &card.buttons {
+            let label: String = chars[columns.clone()].iter().collect();
+            let expected = match decision {
+                Decision::Enable => "Yes",
+                Decision::KeepOff => NO,
+            };
+            assert!(label.contains(expected), "{label:?}");
+            for col in columns.clone() {
+                assert_eq!(card.hit(row, col), Some(*decision));
+            }
+            assert_eq!(card.hit(row, columns.end), None);
+            assert_eq!(card.hit(row - 1, columns.start), None);
+        }
     }
 }
 
 #[test]
-fn focus_moves_between_the_two_buttons_and_starts_on_keep_off() {
-    assert_eq!(Decision::KeepOff.other(), Decision::Enable);
-    assert_eq!(Decision::Enable.other(), Decision::KeepOff);
-    let keep = layout(70, 30, Decision::KeepOff);
-    assert!(keep.lines[keep.button_row].starts_with("[>Keep off<]"));
-    let enable = layout(70, 30, Decision::Enable);
-    assert!(enable.lines[enable.button_row].contains("[>Enable checks<]"));
+fn nothing_is_selected_at_first_and_the_first_move_is_to_no_thanks() {
+    let card = layout(&CARD, 70, 30, None);
+    assert!(!card.lines[card.button_row].contains('>'));
+    assert_eq!(next_selection(None), Decision::KeepOff);
+    assert_eq!(next_selection(Some(Decision::KeepOff)), Decision::Enable);
+    assert_eq!(next_selection(Some(Decision::Enable)), Decision::KeepOff);
+    let yes = layout(&CARD, 70, 30, Some(Decision::Enable));
+    assert!(yes.lines[yes.button_row].contains("[>Yes, check for updates<]"));
 }
 
 #[test]
-fn a_narrow_window_still_shows_both_buttons_whole() {
-    let card = layout(36, 30, Decision::KeepOff);
-    let last = &card.lines[card.button_row];
-    assert!(last.chars().count() <= 36, "{last:?}");
-}
-
-#[test]
-fn the_card_is_offered_only_when_every_condition_holds() {
-    use crate::update::consent::Eligibility;
+fn the_question_is_asked_only_when_every_condition_holds() {
     let all = Eligibility {
-        fresh_known: true,
-        config_absent_at_start: true,
-        notice_absent: true,
+        ordinary_launch: true,
+        typed: false,
+        unanswered: true,
+        setting_unwritten: true,
         primary: true,
         provisional: false,
         env_set: false,
-        config_path_resolvable: true,
         compiled: true,
     };
-    assert!(all.offers_card());
-    let breakers: [(&str, Eligibility); 8] = [
-        (
-            "prior use",
-            Eligibility {
-                fresh_known: false,
-                ..all
-            },
-        ),
-        (
-            "config existed",
-            Eligibility {
-                config_absent_at_start: false,
-                ..all
-            },
-        ),
-        (
-            "notice saved",
-            Eligibility {
-                notice_absent: false,
-                ..all
-            },
-        ),
-        (
-            "secondary process",
-            Eligibility {
-                primary: false,
-                ..all
-            },
-        ),
-        (
-            "provisional window",
-            Eligibility {
-                provisional: true,
-                ..all
-            },
-        ),
-        (
-            "environment decided",
-            Eligibility {
-                env_set: true,
-                ..all
-            },
-        ),
-        (
-            "no config path",
-            Eligibility {
-                config_path_resolvable: false,
-                ..all
-            },
-        ),
-        (
-            "no client",
-            Eligibility {
-                compiled: false,
-                ..all
-            },
-        ),
+    assert!(all.asks());
+    type Breaker = (&'static str, fn(&mut Eligibility));
+    let breakers: [Breaker; 8] = [
+        ("a command, an attach or a later window", |e| {
+            e.ordinary_launch = false
+        }),
+        ("typing has started", |e| e.typed = true),
+        ("asked before", |e| e.unanswered = false),
+        ("setting written", |e| e.setting_unwritten = false),
+        ("second process", |e| e.primary = false),
+        ("provisional window", |e| e.provisional = true),
+        ("environment decided", |e| e.env_set = true),
+        ("no client", |e| e.compiled = false),
     ];
-    for (name, case) in breakers {
-        assert!(!case.offers_card(), "{name}");
+    for (name, break_it) in breakers {
+        let mut case = all;
+        break_it(&mut case);
+        assert!(!case.asks(), "{name}");
     }
 }

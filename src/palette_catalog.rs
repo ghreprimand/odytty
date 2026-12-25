@@ -71,6 +71,7 @@ pub const STABLE_ACTION_IDS: &[&str] = &[
     "arrange-floating-pane",
     "session-navigator",
     "update-check",
+    "update-how-to",
     "update-view-release",
     "update-skip-version",
 ];
@@ -146,6 +147,8 @@ pub enum PaletteAction {
     SessionNavigator,
     /// Check for a newer release once, now. Works with automatic checks off.
     CheckForUpdates,
+    /// Show how to update this copy. Listed only while a newer version is held.
+    HowToUpdate,
     /// Open the release page of the newer version held. Listed only while one
     /// is held.
     ViewRelease,
@@ -212,6 +215,7 @@ impl PaletteAction {
             "arrange-floating-pane" => Self::ArrangeFloatingPane,
             "session-navigator" => Self::SessionNavigator,
             "update-check" => Self::CheckForUpdates,
+            "update-how-to" => Self::HowToUpdate,
             "update-view-release" => Self::ViewRelease,
             "update-skip-version" => Self::SkipVersion,
             _ => return None,
@@ -276,6 +280,7 @@ impl PaletteAction {
             Self::ArrangeFloatingPane => "arrange-floating-pane",
             Self::SessionNavigator => "session-navigator",
             Self::CheckForUpdates => "update-check",
+            Self::HowToUpdate => "update-how-to",
             Self::ViewRelease => "update-view-release",
             Self::SkipVersion => "update-skip-version",
         }
@@ -339,6 +344,7 @@ impl PaletteAction {
             Self::ArrangeFloatingPane => "Arrange Floating Pane",
             Self::SessionNavigator => "Open Session Navigator",
             Self::CheckForUpdates => "Update: Check for updates",
+            Self::HowToUpdate => "Update: How to update",
             Self::ViewRelease => "Update: View release",
             Self::SkipVersion => "Update: Skip this version",
         }
@@ -407,6 +413,7 @@ pub const DEFAULT_PALETTE_ACTIONS: &[PaletteAction] = &[
     PaletteAction::ArrangeFloatingPane,
     PaletteAction::SessionNavigator,
     PaletteAction::CheckForUpdates,
+    PaletteAction::HowToUpdate,
     PaletteAction::ViewRelease,
     PaletteAction::SkipVersion,
 ];

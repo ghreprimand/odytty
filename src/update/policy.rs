@@ -58,6 +58,7 @@ pub(crate) fn repair(state: &mut UpdateState, now: u64) -> bool {
         &mut state.in_flight_until,
         &mut state.last_manual,
         &mut state.latest_checked,
+        &mut state.announced_at,
     ] {
         if *stamp > limit {
             *stamp = now;
@@ -153,6 +154,28 @@ pub(crate) fn apply_result(
 /// Mirrors the arms of [`apply_result`] that write `latest`.
 pub(crate) fn refreshes_cache(trigger: Trigger, auto_on: bool, result: &AttemptResult) -> bool {
     result.is_ok() && (trigger == Trigger::Auto || auto_on)
+}
+
+/// Whether the notice for a newer version may be shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Announce {
+    Now,
+    /// Shown less than a day ago and not acted on: again in this many seconds.
+    Later(u64),
+    /// Skipped, or the user already acted on its notice.
+    Settled,
+}
+
+pub(crate) fn announce(state: &UpdateState, version: Version, now: u64) -> Announce {
+    if state.skipped == Some(version) || state.notified.is_some_and(|seen| seen >= version) {
+        return Announce::Settled;
+    }
+    let next = state.announced_at.saturating_add(DAY);
+    if state.announced == Some(version) && now < next {
+        // A clock that went backwards never makes the wait longer than a day.
+        return Announce::Later((next - now).min(DAY));
+    }
+    Announce::Now
 }
 
 /// The cached newer version to offer, if any: newer than the running build and

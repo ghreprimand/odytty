@@ -351,7 +351,12 @@ fn the_rpm_fallback_upgrades_instead_of_installing_beside() {
             .all(|c| !c.contains("rpm -i ") && !c.contains("rpm -ivh")),
         "a plain rpm install conflicts with an installed older version"
     );
-    assert!(commands.iter().any(|c| c.contains("zypper")));
+    // An option of zypper's install command: before `install` zypper refuses it.
+    assert!(
+        commands
+            .iter()
+            .any(|c| c.contains("zypper --non-interactive install --allow-unsigned-rpm"))
+    );
 }
 
 /// `curl ... | bash` runs the script with `$0` set to the shell, so `--help`

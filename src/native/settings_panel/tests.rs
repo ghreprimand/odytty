@@ -2361,6 +2361,7 @@ fn the_action_rows_emit_their_actions_by_keyboard_and_pointer_paths() {
         (UPDATE_CHECK_KEY, UpdateAction::CheckNow),
         (UPDATE_VIEW_KEY, UpdateAction::ViewRelease),
         (UPDATE_SKIP_KEY, UpdateAction::SkipVersion),
+        (UPDATE_STEP_KEY, UpdateAction::HowToUpdate),
         (UPDATE_GUIDE_KEY, UpdateAction::InstallGuide),
     ] {
         let at = panel
@@ -2375,20 +2376,17 @@ fn the_action_rows_emit_their_actions_by_keyboard_and_pointer_paths() {
             "{key}"
         );
     }
-    // The read-only rows do nothing.
-    for key in [UPDATE_STATUS_KEY, UPDATE_STEP_KEY] {
-        let at = panel
-            .entries
-            .iter()
-            .position(|entry| entry.key == key)
-            .expect("row");
-        panel.set_selection(at);
-        assert_eq!(
-            panel.handle_input(OverlayInput::Activate),
-            SettingsPanelOutcome::Consumed,
-            "{key}"
-        );
-    }
+    // The read-only row does nothing.
+    let at = panel
+        .entries
+        .iter()
+        .position(|entry| entry.key == UPDATE_STATUS_KEY)
+        .expect("row");
+    panel.set_selection(at);
+    assert_eq!(
+        panel.handle_input(OverlayInput::Activate),
+        SettingsPanelOutcome::Consumed
+    );
 }
 
 #[test]

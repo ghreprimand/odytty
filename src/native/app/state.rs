@@ -384,7 +384,7 @@ pub(in crate::native) struct App {
     /// byte-identical. Auto-expires after [`open_notice::NOTICE_DURATION`].
     pub(super) open_notice: Option<open_notice::OpenNotice>,
     /// Optional update notifications: this window's vote, retained results,
-    /// banner, and first-launch card state. Idle and silent with checks off.
+    /// banner, and the state of the once-only question. Idle and silent with checks off.
     pub(super) update: update_ui::UpdateUi,
     #[cfg(test)]
     pub(super) test_opener_os: Option<super::platform_opener::OpenerOs>,
@@ -1079,13 +1079,6 @@ impl App {
             let config_path = app.settings_reloader.config_path();
             if !provisional && should_show_onboarding(onboarding_override, config_path) {
                 app.overlay.open_onboarding();
-                // The update-check card follows the welcome card only on a
-                // brand-new install: the config file really is absent (a forced
-                // welcome card on an existing config never leads to it).
-                app.update.note_first_run(
-                    config_path.is_some_and(|path| !path.exists()),
-                    config_path.is_some(),
-                );
             }
         }
         app.update_start();

@@ -354,6 +354,13 @@ pub fn run_native(options: NativeOptions, settings: Settings) -> Result<(), Nati
     // initial local session is untouched, so the default path is unchanged.
     let attach_session = options.attach_session.clone();
     let bare_launch = options.bare_launch;
+    // The question about update checks waits for a launch that is neither
+    // running a command nor attaching to a session.
+    let runs_command = options.command.is_some()
+        || startup_plan
+            .as_ref()
+            .is_some_and(|plan| matches!(plan.spawn, crate::profiles::LocalSpawnKind::Exec(_)));
+    let ordinary_launch = !runs_command && attach_session.is_none();
     let mut app = App::new_with_sessions(
         options,
         session_set,
@@ -381,6 +388,7 @@ pub fn run_native(options: NativeOptions, settings: Settings) -> Result<(), Nati
     // once at startup when the user expects restore, so relaunching over a
     // still-running or wedged first window no longer reads as "restore failed".
     app.notice_secondary_instance_if_suppressed(is_primary);
+    app.update_note_launch(ordinary_launch);
     // Run the app under the freeze watchdog - the
     // multi-window host notes input/redraw activity and mirrors a state
     // snapshot into the shared record, and a detached monitor thread logs the

@@ -9,7 +9,7 @@
 
 use std::ops::Range;
 
-use super::channel::Channel;
+use super::channel::{Channel, UpdateSteps};
 use super::outcome::{Denial, ReleaseOutcome, Trigger};
 use super::service::{CheckReport, CheckRun};
 use super::version::Version;
@@ -177,9 +177,9 @@ impl Inputs {
         })
     }
 
-    /// The "how to update" hint, wrapped by the caller.
-    pub(crate) fn step(&self) -> String {
-        self.channel.hint()
+    /// How to update this copy.
+    pub(crate) fn steps(&self) -> UpdateSteps {
+        self.channel.steps()
     }
 }
 
@@ -237,6 +237,10 @@ pub(crate) enum UpdateAction {
     ViewRelease,
     /// Skip the held newer version.
     SkipVersion,
+    /// Show the steps that update this copy.
+    HowToUpdate,
+    /// Copy the update command shown by the How to update card.
+    CopyCommand,
     /// Open the install guide.
     InstallGuide,
 }
@@ -250,7 +254,7 @@ pub(crate) struct PanelView {
     pub(crate) status: String,
     /// A newer release is held, so View release and Skip this version exist.
     pub(crate) newer: Option<Version>,
-    /// The "how to update" hint.
+    /// How to update this copy, on one line.
     pub(crate) step: String,
     /// Set when the environment decides the setting.
     pub(crate) env_note: Option<String>,
@@ -264,7 +268,7 @@ impl PanelView {
             checking: false,
             status: "Automatic checks are off".to_owned(),
             newer: None,
-            step: Channel::Other.hint(),
+            step: Channel::Other.steps().text(),
             env_note: None,
         }
     }
@@ -277,7 +281,7 @@ impl Inputs {
             checking: self.checking,
             status: self.status(),
             newer: self.newer_rows(),
-            step: self.step(),
+            step: self.steps().text(),
             env_note: self.environment_note(),
         }
     }
@@ -286,6 +290,7 @@ impl Inputs {
 /// A clickable region of the banner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BannerZone {
+    HowToUpdate,
     ViewRelease,
     SkipVersion,
     Dismiss,
@@ -319,46 +324,49 @@ fn part(text: &str, zone: Option<BannerZone>) -> Part {
     (text.to_owned(), zone)
 }
 
-/// The sentence with View release, Skip this version and Dismiss.
-fn full_parts(version: Version, dismiss: bool) -> Vec<Part> {
-    let mut parts = vec![
-        (format!("OdyTTY {version} is available. "), None),
-        part("View release", Some(BannerZone::ViewRelease)),
-        part(" | ", None),
-        part("Skip this version", Some(BannerZone::SkipVersion)),
-    ];
-    if dismiss {
-        parts.push(part(" | ", None));
-        parts.push(part("Dismiss", Some(BannerZone::Dismiss)));
+/// `lead`, then the actions separated by bars.
+fn parts(lead: String, actions: &[(&str, BannerZone)]) -> Vec<Part> {
+    let mut parts = vec![(lead, None)];
+    for (index, (label, zone)) in actions.iter().enumerate() {
+        if index > 0 {
+            parts.push(part(" | ", None));
+        }
+        parts.push(part(label, Some(*zone)));
     }
     parts
-}
-
-/// The short form for narrow windows.
-fn short_parts(version: Version) -> Vec<Part> {
-    vec![
-        (format!("{version} available | "), None),
-        part("View", Some(BannerZone::ViewRelease)),
-        part(" | ", None),
-        part("Skip", Some(BannerZone::SkipVersion)),
-    ]
 }
 
 fn width_of(parts: &[Part]) -> usize {
     parts.iter().map(|(text, _)| text.chars().count()).sum()
 }
 
-/// Lay the banner out for `columns` cells. Wide: the full sentence with all
-/// three actions. Narrower: drop `Dismiss` first, then the short form.
+/// Lay the banner out for `columns` cells: the longest form that fits. Dismiss
+/// goes first, then the words get shorter, then Skip and View go. How to update
+/// is the last to go.
 pub(crate) fn banner_layout(version: Version, columns: usize) -> BannerLayout {
+    const HOW: (&str, BannerZone) = ("How to update", BannerZone::HowToUpdate);
+    const VIEW: (&str, BannerZone) = ("View release", BannerZone::ViewRelease);
+    const SKIP: (&str, BannerZone) = ("Skip this version", BannerZone::SkipVersion);
+    const DISMISS: (&str, BannerZone) = ("Dismiss", BannerZone::Dismiss);
+    const SHORT_VIEW: (&str, BannerZone) = ("View", BannerZone::ViewRelease);
+    const SHORT_SKIP: (&str, BannerZone) = ("Skip", BannerZone::SkipVersion);
     let usable = columns.saturating_sub(BANNER_ORIGIN);
-    for parts in [full_parts(version, true), full_parts(version, false)] {
-        if width_of(&parts) <= usable {
-            return assemble(parts);
+    let sentence = format!("OdyTTY {version} is available. ");
+    let short_lead = format!("{version} available | ");
+    let forms = [
+        parts(sentence.clone(), &[HOW, VIEW, SKIP, DISMISS]),
+        parts(sentence, &[HOW, VIEW, SKIP]),
+        parts(short_lead.clone(), &[HOW, SHORT_VIEW, SHORT_SKIP]),
+        parts(short_lead.clone(), &[HOW, SHORT_VIEW]),
+        parts(short_lead, &[HOW]),
+    ];
+    for form in forms {
+        if width_of(&form) <= usable {
+            return assemble(form);
         }
     }
-    // The short form; clipped by the painter if even that does not fit.
-    assemble(short_parts(version))
+    // Clipped by the painter if even this does not fit.
+    assemble(parts(String::new(), &[HOW]))
 }
 
 fn assemble(parts: Vec<Part>) -> BannerLayout {

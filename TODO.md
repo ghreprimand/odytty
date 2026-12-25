@@ -22,6 +22,14 @@ Internal regression work uses the [frozen sampling protocol](docs/internal-bench
 Native first-frame startup and GPU presentation costs still require controlled
 measurement apparatus.
 
+## v0.17.7: Update Notice (in development)
+
+- [ ] Ask once about update checks on every install that has not chosen,
+      existing ones included, with no answer preselected.
+- [ ] How to update on the update notice, with exact steps for the `.deb`,
+      `.rpm` and AUR packages as well. The notice returns daily until it is
+      used.
+
 ## v0.17.6: Compatibility And Maintenance (published)
 
 Code items have passing blocking Linux, macOS, and Windows CI. Hands-on steps

@@ -116,11 +116,17 @@ pub(crate) enum CheckRun {
 /// A small, locked state change run off the UI thread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StateWrite {
-    /// The consent notice was shown, declined, or answered.
+    /// The question about update checks was answered.
     Notice(NoticeState),
+    /// The question is about to be shown; refused if it already was.
+    Ask,
+    /// The recorded question never reached the screen: ask at a later launch.
+    Unask,
     /// The user skipped this version.
     Skip(Version),
-    /// The banner for this version was presented.
+    /// The notice for this version was put on screen.
+    Announced(Version),
+    /// The user acted on the notice for this version: it is settled.
     Notified(Version),
     /// Repair a backwards clock jump on disk (no network).
     RepairClock,
@@ -214,7 +220,7 @@ pub(crate) struct UpdateService {
     in_flight: AtomicBool,
     retained: Mutex<Option<Retained>>,
     written: Mutex<std::collections::VecDeque<WriteDone>>,
-    banner_claimed: Mutex<Option<Version>>,
+    banner_claimed: Mutex<Option<(Version, u64)>>,
     clear: ClearQueue,
     startup_clear_asked: AtomicBool,
     consent_claimed: AtomicBool,
@@ -857,7 +863,7 @@ impl UpdateService {
         Some((state, cached, generation))
     }
 
-    /// Reserve the one process-wide first-launch consent flow.
+    /// Reserve the one process-wide question about update checks.
     pub(crate) fn claim_consent(&self) -> bool {
         self.consent_claimed
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
@@ -899,8 +905,23 @@ impl UpdateService {
             StateWrite::Notice(notice) => {
                 schedule::transact(&self.store, |state| state.notice = Some(notice)).map(|_| ())
             }
+            StateWrite::Ask => schedule::claim_question(&self.store),
+            StateWrite::Unask => schedule::transact(&self.store, |state| {
+                if state.notice == Some(NoticeState::Shown) {
+                    state.notice = Some(NoticeState::NotAsked);
+                }
+            })
+            .map(|_| ()),
             StateWrite::Skip(version) => {
                 schedule::transact(&self.store, |state| state.skipped = Some(version)).map(|_| ())
+            }
+            StateWrite::Announced(version) => {
+                let now = self.clock.now_unix().unwrap_or(0);
+                schedule::transact(&self.store, |state| {
+                    state.announced = Some(version);
+                    state.announced_at = now;
+                })
+                .map(|_| ())
             }
             StateWrite::Notified(version) => schedule::transact(&self.store, |state| {
                 if state.notified.is_none_or(|seen| version > seen) {
@@ -976,14 +997,18 @@ impl UpdateService {
     }
 
     /// Whether this process may present the banner for `version`. The first
-    /// caller for a version wins, so several windows show it once.
+    /// caller for a version wins, so several windows show it once; a day later
+    /// it can be claimed again.
     pub(crate) fn claim_banner(&self, version: Version) -> bool {
         let mut claimed = self
             .banner_claimed
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if claimed.is_none_or(|seen| version > seen) {
-            *claimed = Some(version);
+        let now = self.clock.now_unix().unwrap_or(0);
+        if claimed.is_none_or(|(seen, at)| {
+            version > seen || (version == seen && now >= at.saturating_add(policy::DAY))
+        }) {
+            *claimed = Some((version, now));
             true
         } else {
             false

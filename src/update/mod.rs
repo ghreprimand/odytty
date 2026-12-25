@@ -21,15 +21,15 @@
 //!   completions, and the revocation guarantees.
 //! - [`runtime`]: the two process-wide values the shell installs (the wake
 //!   function and the primary flag).
-//! - [`prior_use`]: the snapshot taken first in `main` that decides whether the
-//!   first-launch card may ever appear.
-//! - [`consent`]: the first-launch card's words, layout, and eligibility.
-//! - [`channel`]: how this copy appears to have been installed, for the hint.
+//! - [`card`]: the layout the two cards share.
+//! - [`consent`]: the once-only question's words, answers, and eligibility.
+//! - [`channel`]: how this copy appears to have been installed, and the steps
+//!   that update it.
 //! - [`view`]: the status text, Settings view, and banner layout every surface
 //!   shares.
 //!
 //! The native shell (`native::app::update_ui`) consumes
-//! [`service::UpdateService`]; the first-launch card, the Settings rows, the
+//! [`service::UpdateService`]; the question, the Settings rows, the
 //! availability banner, the command palette entries and the About button are
 //! all views of the same service.
 //!
@@ -39,12 +39,12 @@
 //! (`%LOCALAPPDATA%\odytty`, `~/Library/Logs/odytty`, or
 //! `$XDG_STATE_HOME/odytty`).
 
+pub(crate) mod card;
 pub(crate) mod channel;
 pub(crate) mod consent;
 pub(crate) mod gate;
 pub(crate) mod outcome;
 pub(crate) mod policy;
-pub(crate) mod prior_use;
 #[cfg(feature = "update-check")]
 pub(crate) mod release;
 pub(crate) mod runtime;

@@ -118,7 +118,7 @@ fn update_rows(view: &UpdatePanelView) -> Vec<SettingInfo> {
         UPDATE_STEP_KEY,
         "Update step",
         view.step.clone(),
-        "How to update the way this copy was installed. OdyTTY never downloads or installs an update.",
+        "How to update the way this copy was installed. Press Enter to show the steps and copy the command.",
     ));
     rows.push(update_row(
         UPDATE_GUIDE_KEY,

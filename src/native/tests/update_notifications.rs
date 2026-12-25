@@ -3,8 +3,8 @@
 // without it.
 #![cfg(feature = "update-check")]
 //! Optional update notifications through a real `App`: the off-by-default
-//! posture, the Settings rows and their actions, the banner, the first-launch
-//! card, and revocation reaching the screen. Every service here is private to
+//! posture, the Settings rows and their actions, the banner, the once-only
+//! question, and revocation reaching the screen. Every service here is private to
 //! its window: a scratch state folder, an offline scripted transport, no real
 //! config, no real network. Hands-on behavior on each OS is a device item.
 
@@ -15,7 +15,8 @@ use super::*;
 use crate::native::UserEvent;
 use crate::native::app::ConsentFlow;
 use crate::update::runtime;
-use crate::update::state::FailPoint;
+use crate::update::service::StateWrite;
+use crate::update::state::{FailPoint, NoticeState};
 use crate::update::version::Version;
 use crate::update::view::UpdateAction;
 
@@ -33,13 +34,20 @@ fn primary(is_primary: bool) -> MutexGuard<'static, ()> {
     guard
 }
 
+/// A window `columns` wide. The notice is laid out for the window's grid.
+fn options(columns: usize) -> NativeOptions {
+    NativeOptions {
+        initial_grid: Dimensions::new(columns, 24),
+        ..NativeOptions::default()
+    }
+}
+
 fn app_with(settings: Settings) -> App {
     assert!(
         std::env::var_os(crate::settings::UPDATE_CHECKS_ENABLED_ENV).is_none(),
         "these tests need ODYTTY_UPDATE_CHECKS_ENABLED unset"
     );
-    let (mut app, _terminal) =
-        headless_app_with(NativeOptions::default(), Dimensions::new(80, 24), settings);
+    let (mut app, _terminal) = headless_app_with(options(100), Dimensions::new(100, 24), settings);
     app.on_window_focus_changed_for_test(true);
     app
 }
@@ -79,8 +87,7 @@ use winit::keyboard::NamedKey;
 
 #[test]
 fn dropping_the_test_window_waits_for_parked_state_workers_before_cleanup() {
-    use crate::update::service::{Stage, StateWrite};
-    use crate::update::state::NoticeState;
+    use crate::update::service::Stage;
     use std::sync::{Arc, mpsc};
     let _p = primary(true);
     let app = app();
@@ -360,7 +367,6 @@ fn consumed_manual_result_is_hidden_after_revocation() {
 
 #[test]
 fn an_older_skip_event_does_not_dismiss_a_newer_manual_result() {
-    use crate::update::service::StateWrite;
     let _p = primary(true);
     let mut app = app();
     app.update_transport_for_test().push_release("v99.0.0");
@@ -390,7 +396,7 @@ fn an_older_skip_event_does_not_dismiss_a_newer_manual_result() {
 
 #[test]
 fn a_later_automatic_completion_does_not_undo_a_pending_skip_event() {
-    use crate::update::service::{Stage, StateWrite};
+    use crate::update::service::Stage;
     use std::sync::mpsc;
     let _p = primary(true);
     let mut app = app_with(enabled_settings());
@@ -599,33 +605,54 @@ fn the_update_changed_event_is_handled_and_not_session_scoped() {
     assert_eq!(app.update_status_for_test(), before);
 }
 
-// ----- the first-launch card -----
+// ----- the question about update checks -----
 
 fn scratch_config(app: &mut App) -> crate::test_dirs::ScratchDir {
     let dir = crate::test_dirs::ScratchDir::new("ouconf");
     let path = dir.path().join("odytty.conf");
-    std::fs::write(&path, "").expect("config");
+    std::fs::write(&path, "font_size = 14\n").expect("config");
     app.set_config_path_for_test(path);
     dir
 }
 
-#[test]
-fn only_an_eligible_new_install_is_asked_and_the_marker_comes_first() {
-    let _p = primary(true);
-    let mut plain = app();
-    plain.update_after_onboarding();
-    assert_eq!(plain.update_consent_flow_for_test(), ConsentFlow::Idle);
-    assert!(!plain.update_state_dir_exists_for_test());
+fn notice(app: &App) -> Option<NoticeState> {
+    app.update_service_for_test()
+        .peek_state()
+        .and_then(|state| state.notice)
+}
 
+/// Let the question's workers finish and open the card if it is to open.
+fn settle_question(app: &mut App) {
+    for _ in 0..3 {
+        app.update_service_for_test().wait_for_test_workers();
+        app.handle_update_changed();
+        app.update_maintenance(Instant::now());
+    }
+}
+
+/// The next launch of the same installation: a new window over the same state
+/// and config, with this process's claims released.
+fn next_launch(previous: &App) -> App {
+    let mut next = app();
+    let service = Arc::clone(previous.update_service_for_test());
+    service.release_consent();
+    next.share_update_service_for_test(service);
+    next.set_config_path_for_test(previous.config_path_for_test().expect("config path"));
+    next.update_note_launch(true);
+    settle_question(&mut next);
+    next
+}
+
+/// The upgrade case: a config file and a state file from v0.17.6.
+#[test]
+fn an_existing_install_is_asked_once_with_the_marker_on_disk_first() {
+    let _p = primary(true);
     let mut app = app();
     let _config_dir = scratch_config(&mut app);
-    app.make_first_run_eligible_for_test();
-    app.update_after_onboarding();
-    app.pump_update_until_for_test(|app| app.update_consent_flow_for_test() != ConsentFlow::Idle);
-    assert!(matches!(
-        app.update_consent_flow_for_test(),
-        ConsentFlow::AwaitingMarker | ConsentFlow::ReadyToOpen
-    ));
+    app.update_service_for_test()
+        .apply_write(StateWrite::Notice(NoticeState::NotAsked))
+        .expect("state from an earlier version");
+    app.update_note_launch(true);
     assert!(
         !app.overlay_open_for_test(),
         "the card waits for the marker"
@@ -633,51 +660,116 @@ fn only_an_eligible_new_install_is_asked_and_the_marker_comes_first() {
     app.pump_update_until_for_test(|app| {
         app.update_consent_flow_for_test() == ConsentFlow::ReadyToOpen
     });
-    assert_eq!(
-        app.update_service_for_test()
-            .peek_state()
-            .expect("state")
-            .notice,
-        Some(crate::update::state::NoticeState::Shown),
-        "the marker is on disk before the card opens"
-    );
+    assert_eq!(notice(&app), Some(NoticeState::Shown));
     app.update_maintenance(Instant::now());
     assert!(app.overlay_is_update_consent_for_test());
     assert!(!app.update_vote_for_test().0, "asking enables nothing");
-    assert_eq!(
-        app.update_transport_for_test().calls.load(Ordering::SeqCst),
-        0
-    );
+
+    // Quitting without an answer still counts as asked.
+    let next = next_launch(&app);
+    assert!(!next.overlay_open_for_test());
+    let calls = &app.update_transport_for_test().calls;
+    assert_eq!(calls.load(Ordering::SeqCst), 0, "no request before a yes");
 }
 
 #[test]
-fn a_failed_marker_write_shows_no_card_keeps_checks_off_and_says_so_once() {
+fn a_launch_that_must_not_ask_leaves_no_trace() {
+    let _p = primary(true);
+    // Running a command, or attaching to a session.
+    let mut command = app();
+    let _command_config = scratch_config(&mut command);
+    command.update_note_launch(false);
+    settle_question(&mut command);
+    assert!(!command.overlay_open_for_test());
+    assert!(!command.update_state_dir_exists_for_test());
+
+    // The setting is written, on or off, or the config cannot be read.
+    for text in [
+        "update_checks_enabled = off\n",
+        "update_checks_enabled=on\n",
+        "",
+    ] {
+        let mut app = app();
+        let _config_dir = scratch_config(&mut app);
+        let path = app.config_path_for_test().expect("path");
+        std::fs::remove_file(&path).expect("remove");
+        if text.is_empty() {
+            std::fs::create_dir(&path).expect("directory");
+        } else {
+            std::fs::write(&path, text).expect("config");
+        }
+        app.update_note_launch(true);
+        settle_question(&mut app);
+        assert!(!app.overlay_open_for_test(), "{text:?}");
+        assert!(!app.update_state_dir_exists_for_test(), "{text:?}");
+    }
+
+    // A malformed state file may hold an answer nobody can read.
+    let mut malformed = app();
+    let _malformed_config = scratch_config(&mut malformed);
+    let state_dir = malformed.update_scratch_path_for_test().join("state");
+    malformed
+        .update_service_for_test()
+        .apply_write(StateWrite::Notice(NoticeState::Declined))
+        .expect("state");
+    std::fs::write(state_dir.join("update-state"), "notice=declined\n").expect("no format line");
+    malformed.update_note_launch(true);
+    settle_question(&mut malformed);
+    assert!(!malformed.overlay_open_for_test());
+}
+
+#[test]
+fn typing_before_the_card_opens_puts_the_question_off_to_the_next_launch() {
+    let _p = primary(true);
+    // Before the stored state is read, while the marker is written, and when
+    // the card is about to open.
+    for stage in 0..3 {
+        let mut app = app();
+        let _config_dir = scratch_config(&mut app);
+        app.update_note_launch(true);
+        let until = [
+            ConsentFlow::Idle,
+            ConsentFlow::AwaitingMarker,
+            ConsentFlow::ReadyToOpen,
+        ];
+        if stage > 0 {
+            app.pump_update_until_for_test(|app| {
+                app.update_consent_flow_for_test() == until[stage]
+                    || app.update_consent_flow_for_test() == ConsentFlow::ReadyToOpen
+            });
+        }
+        // A modifier alone is not typing.
+        app.drive_named_key_for_test(NamedKey::Shift);
+        app.drive_text_key_for_test("l");
+        settle_question(&mut app);
+        assert!(!app.overlay_open_for_test(), "stage {stage}");
+        assert!(
+            matches!(notice(&app), None | Some(NoticeState::NotAsked)),
+            "stage {stage}: {:?}",
+            notice(&app)
+        );
+        let next = next_launch(&app);
+        assert!(next.overlay_is_update_consent_for_test(), "stage {stage}");
+    }
+}
+
+#[test]
+fn a_question_that_cannot_be_recorded_is_not_asked_and_says_nothing() {
     let _p = primary(true);
     let mut app = app();
     let _config_dir = scratch_config(&mut app);
-    app.make_first_run_eligible_for_test();
     app.update_service_for_test()
         .set_fail_point_for_test(FailPoint::Save);
-    app.update_after_onboarding();
-    app.pump_update_until_for_test(|app| {
-        app.update_consent_flow_for_test() == ConsentFlow::Idle
-            && app.open_notice_message_for_test().is_some()
-    });
-    assert!(!app.overlay_is_update_consent_for_test());
+    app.update_note_launch(true);
+    settle_question(&mut app);
+    assert!(!app.overlay_open_for_test());
     assert!(!app.update_vote_for_test().0);
-    let notice = app.open_notice_message_for_test().expect("notice");
-    assert!(notice.starts_with("Update checks stay off:"), "{notice}");
-    app.update_maintenance(Instant::now());
-    assert!(
-        !app.overlay_is_update_consent_for_test(),
-        "never opens later either"
-    );
+    assert!(app.open_notice_message_for_test().is_none());
 }
 
 fn open_card(app: &mut App) -> crate::test_dirs::ScratchDir {
     let dir = scratch_config(app);
-    app.make_first_run_eligible_for_test();
-    app.update_after_onboarding();
+    app.update_note_launch(true);
     app.pump_update_until_for_test(|app| {
         app.update_consent_flow_for_test() == ConsentFlow::ReadyToOpen
     });
@@ -692,7 +784,8 @@ fn a_clipped_card_cannot_enable_checks_until_its_choices_are_visible() {
     let mut app = app();
     let _config_dir = open_card(&mut app);
     app.resize_grid_with_padding_for_test(cell(10, 20), WindowPadding::ZERO, 200, 160);
-    press(&mut app, NamedKey::ArrowRight);
+    press(&mut app, NamedKey::Tab);
+    press(&mut app, NamedKey::Tab);
     press(&mut app, NamedKey::Enter);
     assert!(app.overlay_is_update_consent_for_test());
     assert!(!app.update_vote_for_test().0);
@@ -708,52 +801,61 @@ fn short_card_scrolls_the_full_disclosure_before_reachable_choices() {
     for _ in 0..60 {
         let text = app.render_overlay_rows_for_test(40, 10).join("\n");
         seen.push_str(&text);
-        if text.contains("Enable checks") {
+        if text.contains("[ Yes ]") || text.contains("[ Yes, check") {
             break;
         }
         press(&mut app, NamedKey::ArrowDown);
     }
     assert!(seen.contains("api.github.com"));
-    assert!(seen.contains("terminal content"));
-    assert!(seen.contains("usage") && seen.contains("data"));
-    assert!(seen.contains("Enable checks"));
-    press(&mut app, NamedKey::ArrowRight);
+    assert!(seen.contains("network") && seen.contains("Settings, Updates"));
+    assert!(seen.contains("Yes") && seen.contains("No thanks"));
+    press(&mut app, NamedKey::Tab);
+    press(&mut app, NamedKey::Tab);
     press(&mut app, NamedKey::Enter);
     assert!(!app.overlay_is_update_consent_for_test());
     assert!(app.update_vote_for_test().0);
 }
 
 #[test]
-fn escape_and_enter_on_the_initial_focus_keep_checks_off_and_record_it() {
+fn typing_at_the_card_answers_nothing_and_escape_declines_for_good() {
     let _p = primary(true);
-    for key in [NamedKey::Escape, NamedKey::Enter] {
-        let mut app = app();
-        let _config_dir = open_card(&mut app);
-        press(&mut app, key);
-        assert!(!app.overlay_is_update_consent_for_test());
-        assert!(!app.update_vote_for_test().0, "{key:?}");
-        assert_eq!(app.update_deadline_for_test(), None);
-        app.pump_update_until_for_test(|app| {
-            app.update_service_for_test()
-                .peek_state()
-                .is_some_and(|state| {
-                    state.notice == Some(crate::update::state::NoticeState::Declined)
-                })
-        });
-        assert_eq!(
-            app.update_transport_for_test().calls.load(Ordering::SeqCst),
-            0
-        );
+    let mut app = app();
+    let _config_dir = open_card(&mut app);
+    let before = app.overlay_signature_for_test();
+    // A whole command line through the real key path.
+    for text in ["l", "s", " ", "y"] {
+        app.drive_text_key_for_test(text);
     }
+    app.drive_named_key_for_test(NamedKey::Space);
+    app.drive_named_key_for_test(NamedKey::Enter);
+    assert!(app.overlay_is_update_consent_for_test(), "still asking");
+    assert!(
+        before == app.overlay_signature_for_test(),
+        "nothing selected"
+    );
+    assert_eq!(notice(&app), Some(NoticeState::Shown));
+    // Selecting repaints.
+    app.drive_named_key_for_test(NamedKey::Tab);
+    assert!(before != app.overlay_signature_for_test());
+
+    app.drive_named_key_for_test(NamedKey::Escape);
+    assert!(!app.overlay_open_for_test());
+    app.pump_update_until_for_test(|app| notice(app) == Some(NoticeState::Declined));
+    assert!(!app.update_vote_for_test().0);
+    assert_eq!(app.update_deadline_for_test(), None);
+    let calls = &app.update_transport_for_test().calls;
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    assert!(!next_launch(&app).overlay_open_for_test());
 }
 
 #[test]
-fn enable_checks_writes_the_setting_first_then_votes_on_and_plans_a_check() {
+fn yes_writes_the_setting_first_then_votes_on_and_plans_a_check() {
     let _p = primary(true);
     let mut app = app();
     let _config_dir = open_card(&mut app);
     let config = app.config_path_for_test().expect("config path");
-    press(&mut app, NamedKey::ArrowRight);
+    press(&mut app, NamedKey::Tab);
+    press(&mut app, NamedKey::Tab);
     press(&mut app, NamedKey::Enter);
     assert!(!app.overlay_is_update_consent_for_test());
     let written = std::fs::read_to_string(&config).expect("config");
@@ -763,12 +865,12 @@ fn enable_checks_writes_the_setting_first_then_votes_on_and_plans_a_check() {
     app.pump_update_until_for_test(|app| {
         app.update_service_for_test()
             .peek_state()
-            .is_some_and(|state| state.notice == Some(crate::update::state::NoticeState::Enabled))
+            .is_some_and(|state| state.notice == Some(NoticeState::Enabled))
     });
 }
 
 #[test]
-fn enable_with_an_unwritable_config_keeps_checks_off_says_so_and_never_records_enabled() {
+fn yes_with_an_unwritable_config_keeps_checks_off_says_so_and_never_records_enabled() {
     let _p = primary(true);
     let mut app = app();
     let _config_dir = open_card(&mut app);
@@ -777,7 +879,8 @@ fn enable_with_an_unwritable_config_keeps_checks_off_says_so_and_never_records_e
     let directory = blocked.path().join("config-directory");
     std::fs::create_dir(&directory).expect("directory");
     app.set_config_path_for_test(directory);
-    press(&mut app, NamedKey::ArrowRight);
+    press(&mut app, NamedKey::Tab);
+    press(&mut app, NamedKey::Tab);
     press(&mut app, NamedKey::Enter);
     assert!(!app.update_vote_for_test().0, "checks stay off");
     assert_eq!(app.update_deadline_for_test(), None);
@@ -791,7 +894,7 @@ fn enable_with_an_unwritable_config_keeps_checks_off_says_so_and_never_records_e
             .peek_state()
             .expect("state")
             .notice,
-        Some(crate::update::state::NoticeState::Shown)
+        Some(NoticeState::Shown)
     );
 }
 
@@ -818,8 +921,8 @@ fn the_card_waits_behind_another_overlay_instead_of_replacing_it() {
     let _p = primary(true);
     let mut app = app();
     let _config_dir = scratch_config(&mut app);
-    app.make_first_run_eligible_for_test();
-    app.update_after_onboarding();
+    app.make_ordinary_launch_for_test();
+    app.ask_about_update_checks();
     app.open_settings_overlay_for_test();
     app.pump_update_until_for_test(|app| {
         app.update_consent_flow_for_test() == ConsentFlow::ReadyToOpen
@@ -843,8 +946,8 @@ fn two_windows_cannot_both_claim_the_pending_consent_card() {
     second.share_update_service_for_test(Arc::clone(&service));
     let _first_config_dir = scratch_config(&mut first);
     let _second_config_dir = scratch_config(&mut second);
-    first.make_first_run_eligible_for_test();
-    second.make_first_run_eligible_for_test();
+    first.make_ordinary_launch_for_test();
+    second.make_ordinary_launch_for_test();
     service.request_snapshot().expect("snapshot worker");
     first.pump_update_until_for_test(|_| service.display_snapshot().is_some());
     let (entered_tx, entered_rx) = mpsc::channel();
@@ -854,11 +957,11 @@ fn two_windows_cannot_both_claim_the_pending_consent_card() {
         let _ = entered_tx.send(());
         let _ = release_rx.lock().expect("lock").recv();
     });
-    first.update_after_onboarding();
+    first.ask_about_update_checks();
     entered_rx
         .recv_timeout(Duration::from_secs(5))
         .expect("write parked");
-    second.update_after_onboarding();
+    second.ask_about_update_checks();
     assert_eq!(second.update_consent_flow_for_test(), ConsentFlow::Idle);
     release_tx.send(()).expect("release");
 }
@@ -870,7 +973,7 @@ fn enabling_while_initial_snapshot_is_parked_never_offers_consent() {
     let _p = primary(true);
     let mut app = app();
     let _config_dir = scratch_config(&mut app);
-    app.make_first_run_eligible_for_test();
+    app.make_ordinary_launch_for_test();
     let service = Arc::clone(app.update_service_for_test());
     service.wait_for_clear_for_test();
     service.reset_snapshot_for_test();
@@ -884,7 +987,7 @@ fn enabling_while_initial_snapshot_is_parked_never_offers_consent() {
             .expect("lock")
             .recv_timeout(Duration::from_secs(5));
     });
-    app.update_after_onboarding();
+    app.ask_about_update_checks();
     entered_rx
         .recv_timeout(Duration::from_secs(5))
         .expect("snapshot parked");
@@ -908,7 +1011,7 @@ fn enabling_while_marker_write_is_parked_never_reopens_the_card() {
     let _p = primary(true);
     let mut app = app();
     let _config_dir = scratch_config(&mut app);
-    app.make_first_run_eligible_for_test();
+    app.make_ordinary_launch_for_test();
     let service = Arc::clone(app.update_service_for_test());
     service.request_snapshot().expect("snapshot worker");
     app.pump_update_until_for_test(|_| service.display_snapshot().is_some());
@@ -922,7 +1025,7 @@ fn enabling_while_marker_write_is_parked_never_reopens_the_card() {
             let _ = release_rx.lock().expect("lock").recv();
         }
     });
-    app.update_after_onboarding();
+    app.ask_about_update_checks();
     entered_rx
         .recv_timeout(Duration::from_secs(5))
         .expect("marker parked");
@@ -939,9 +1042,9 @@ fn enabling_while_card_waits_cancels_the_pending_question() {
     let _p = primary(true);
     let mut app = app();
     let _config_dir = scratch_config(&mut app);
-    app.make_first_run_eligible_for_test();
+    app.make_ordinary_launch_for_test();
     app.open_settings_overlay_for_test();
-    app.update_after_onboarding();
+    app.ask_about_update_checks();
     app.pump_update_until_for_test(|app| {
         app.update_consent_flow_for_test() == ConsentFlow::ReadyToOpen
     });
@@ -970,6 +1073,7 @@ fn banner_pointer_uses_content_geometry_with_rail_and_hidden_tab_bar() {
     let _p = primary(true);
     for (rail, bar) in [(true, true), (false, false), (true, false)] {
         for action in [
+            crate::update::view::BannerZone::HowToUpdate,
             crate::update::view::BannerZone::ViewRelease,
             crate::update::view::BannerZone::SkipVersion,
             crate::update::view::BannerZone::Dismiss,
@@ -981,15 +1085,11 @@ fn banner_pointer_uses_content_geometry_with_rail_and_hidden_tab_bar() {
                 always_show_tab_bar: bar,
                 ..Settings::default()
             };
-            let (mut app, terminal) = headless_app_with_writer(
-                NativeOptions::default(),
-                Dimensions::new(80, 24),
-                settings,
-                writer,
-            );
+            let (mut app, terminal) =
+                headless_app_with_writer(options(120), Dimensions::new(120, 24), settings, writer);
             app.on_window_focus_changed_for_test(true);
             app.set_test_cell_for_test(cell(10, 20));
-            app.set_test_surface_for_test(800, 480, WindowPadding::ZERO);
+            app.set_test_surface_for_test(1200, 480, WindowPadding::ZERO);
             app.set_tab_rail_width_manual_for_test(12);
             app.set_workspace_rail_for_test(if rail { "left" } else { "auto" });
             let (top, side) = app.tab_reserve_for_test();
@@ -1030,6 +1130,9 @@ fn banner_pointer_uses_content_geometry_with_rail_and_hidden_tab_bar() {
                 "banner press owns release: bar={bar} rail={rail}"
             );
             match action {
+                crate::update::view::BannerZone::HowToUpdate => {
+                    assert!(app.overlay_open_for_test())
+                }
                 crate::update::view::BannerZone::ViewRelease => assert_eq!(
                     app.update_opened_for_test(),
                     Some("https://github.com/ghreprimand/odytty/releases/tag/v99.0.0")
@@ -1062,14 +1165,14 @@ fn an_open_file_confirmation_owns_input_and_the_banner_row_stays_inert() {
         let bytes = Arc::clone(&recorder.0);
         let writer: PtyWriter = Arc::new(Mutex::new(Box::new(recorder)));
         let (mut app, terminal) = headless_app_with_writer(
-            NativeOptions::default(),
-            Dimensions::new(80, 24),
+            options(120),
+            Dimensions::new(120, 24),
             Settings::default(),
             writer,
         );
         app.on_window_focus_changed_for_test(true);
         app.set_test_cell_for_test(cell(10, 20));
-        app.set_test_surface_for_test(800, 480, WindowPadding::ZERO);
+        app.set_test_surface_for_test(1200, 480, WindowPadding::ZERO);
         app.enable_fake_macos_opener_for_test();
         terminal
             .lock()
@@ -1090,7 +1193,7 @@ fn an_open_file_confirmation_owns_input_and_the_banner_row_stays_inert() {
             .start;
         let (offset_x, offset_y) = app.tab_chrome_offset_px_for_test().expect("geometry");
         assert!(app.open_terminal_uri_for_test("file:///tmp/one"));
-        let _ = app.render_overlay_rows_for_test(80, 24);
+        let _ = app.render_overlay_rows_for_test(120, 24);
         assert!(app.overlay_open_for_test(), "{action:?}");
         app.pointer_move_for_test(offset_x + (column as f64 + 0.5) * 10.0, offset_y + 12.0);
         app.mouse_left_press_for_test();
@@ -1131,7 +1234,7 @@ fn a_press_on_a_banner_zone_acts_and_a_press_elsewhere_reaches_the_terminal() {
         height: 20,
         baseline: 15,
     });
-    let layout = app.update_banner_layout_for_test(80).expect("banner");
+    let layout = app.update_banner_layout_for_test(100).expect("banner");
     // Press on the sentence (not a zone): the banner stays.
     app.set_pointer_px_for_test(55.0, 5.0);
     app.set_pointer_cell_for_test(0, 5);
@@ -1165,7 +1268,7 @@ fn the_banner_owns_its_press_and_the_paired_release_and_nothing_else() {
         height: 20,
         baseline: 15,
     });
-    let layout = app.update_banner_layout_for_test(80).expect("banner");
+    let layout = app.update_banner_layout_for_test(100).expect("banner");
     let dismiss = layout
         .zones
         .iter()
@@ -1195,7 +1298,7 @@ fn a_new_non_banner_press_clears_an_unreleased_banner_press() {
     let mut app = app();
     app.update_transport_for_test().push_release("v99.0.0");
     check_now(&mut app);
-    let layout = app.update_banner_layout_for_test(80).expect("banner");
+    let layout = app.update_banner_layout_for_test(100).expect("banner");
     let dismiss = layout
         .zones
         .iter()
@@ -1221,22 +1324,22 @@ fn an_automatic_result_is_announced_once_and_never_for_a_skipped_version() {
     app.pump_update_until_for_test(|app| {
         app.update_service_for_test()
             .peek_state()
-            .is_some_and(|state| state.notified == Some(NEWER))
+            .is_some_and(|state| state.announced == Some(NEWER))
     });
-    // Dismissed and found again by the next day's check: not announced twice.
+    // Taken down and found again on the same day: not announced twice.
     app.apply_unsaved_external_edit_for_test(|settings| settings.update_checks_enabled = false);
     app.apply_unsaved_external_edit_for_test(|settings| settings.update_checks_enabled = true);
     app.update_service_for_test()
         .forget_auto_schedule_for_test();
     app.update_transport_for_test().push_release("v99.0.0");
     app.run_due_auto_check_for_test();
-    assert_eq!(app.update_banner_for_test(), None, "already announced");
+    assert_eq!(app.update_banner_for_test(), None, "at most once a day");
 
     // A skipped version is never announced automatically.
     let mut skipped = app_with(enabled_settings());
     skipped
         .update_service_for_test()
-        .apply_write(crate::update::service::StateWrite::Skip(NEWER))
+        .apply_write(StateWrite::Skip(NEWER))
         .expect("skip");
     skipped.update_transport_for_test().push_release("v99.0.0");
     skipped.run_due_auto_check_for_test();
@@ -1277,6 +1380,141 @@ fn a_banner_held_back_by_an_open_overlay_appears_after_it_closes_unless_another_
     }
 }
 
+const BANNER_TEST_START: u64 = 1_800_000_000;
+
+/// A service whose wall clock the test moves.
+struct MovingClock(std::sync::atomic::AtomicU64);
+impl crate::update::service::Clock for MovingClock {
+    fn now_unix(&self) -> Option<u64> {
+        Some(self.0.load(Ordering::SeqCst))
+    }
+}
+
+#[test]
+fn a_notice_nobody_acted_on_returns_the_next_day_until_it_is_dismissed() {
+    use crate::update::policy::DAY;
+    use crate::update::service::{OfflineTransport, UpdateService};
+    let _p = primary(true);
+    let mut app = app_with(enabled_settings());
+    let clock = Arc::new(MovingClock(BANNER_TEST_START.into()));
+    let transport = Arc::new(OfflineTransport::default());
+    app.share_update_service_for_test(Arc::new(UpdateService::new(
+        crate::update::state::StateStore::new(app.update_scratch_path_for_test().join("moving")),
+        transport.clone(),
+        clock.clone(),
+        Arc::new(|| true),
+        Version::running(),
+    )));
+    let settle = |app: &mut App| {
+        app.update_service_for_test().wait_for_test_workers();
+        app.handle_update_changed();
+    };
+    transport.push_release("v99.0.0");
+    app.run_due_auto_check_for_test();
+    settle(&mut app);
+    assert_eq!(app.update_banner_for_test(), Some(NEWER));
+
+    // The 30 seconds run only while the window has focus.
+    let mut now = Instant::now();
+    app.on_window_focus_changed_for_test(false);
+    now += Duration::from_secs(600);
+    app.update_maintenance(now);
+    assert_eq!(app.update_banner_for_test(), Some(NEWER), "nobody looked");
+    app.on_window_focus_changed_for_test(true);
+    app.update_maintenance(Instant::now() + Duration::from_secs(20));
+    assert_eq!(app.update_banner_for_test(), Some(NEWER));
+    app.update_maintenance(now);
+    assert_eq!(app.update_banner_for_test(), None, "expired");
+
+    // Not again on the same day, however often it looks.
+    for hour in 1..=23 {
+        clock
+            .0
+            .store(BANNER_TEST_START + hour * 3600, Ordering::SeqCst);
+        now += Duration::from_secs(3600);
+        app.update_maintenance(now);
+        settle(&mut app);
+        assert_eq!(app.update_banner_for_test(), None, "hour {hour}");
+    }
+    clock
+        .0
+        .store(BANNER_TEST_START + DAY + 60, Ordering::SeqCst);
+    now += Duration::from_secs(3600);
+    app.update_maintenance(now);
+    settle(&mut app);
+    assert_eq!(
+        app.update_banner_for_test(),
+        Some(NEWER),
+        "back the next day"
+    );
+
+    // Dismiss settles this version for good.
+    let layout = app.update_banner_layout_for_test(100).expect("banner");
+    let dismiss = layout.zones.last().expect("dismiss").1.start;
+    app.set_pointer_cell_for_test(0, dismiss);
+    assert!(app.banner_button_for_test(ElementState::Pressed));
+    settle(&mut app);
+    for day in 2..5 {
+        clock
+            .0
+            .store(BANNER_TEST_START + day * DAY + 120, Ordering::SeqCst);
+        now += Duration::from_secs(86_400);
+        app.update_maintenance(now);
+        settle(&mut app);
+        assert_eq!(app.update_banner_for_test(), None, "day {day}");
+    }
+}
+
+#[test]
+fn a_version_v0_17_6_already_announced_is_not_announced_again() {
+    let _p = primary(true);
+    let mut app = app_with(enabled_settings());
+    app.update_service_for_test()
+        .apply_write(StateWrite::Notified(NEWER))
+        .expect("state from v0.17.6");
+    app.update_transport_for_test().push_release("v99.0.0");
+    app.run_due_auto_check_for_test();
+    assert_eq!(app.update_banner_for_test(), None);
+    assert_eq!(app.update_status_for_test(), "OdyTTY 99.0.0 is available");
+}
+
+#[test]
+fn how_to_update_on_the_banner_opens_the_steps_and_copies_the_command() {
+    use crate::update::channel::Channel;
+    let _p = primary(true);
+    let mut app = app();
+    app.set_update_channel_for_test(Channel::Scoop);
+    app.update_transport_for_test().push_release("v99.0.0");
+    check_now(&mut app);
+    let layout = app.update_banner_layout_for_test(100).expect("banner");
+    app.set_pointer_cell_for_test(0, layout.zones[0].1.start);
+    assert!(app.banner_button_for_test(ElementState::Pressed));
+    let text = rows(&mut app);
+    assert!(text.contains("  scoop update odytty"), "{text}");
+    app.drive_named_key_for_test(NamedKey::Enter);
+    assert_eq!(
+        app.last_clipboard_write_for_test().as_deref(),
+        Some("scoop update\nscoop update odytty")
+    );
+    assert!(rows(&mut app).contains("Copied"));
+    app.drive_named_key_for_test(NamedKey::Tab);
+    app.drive_named_key_for_test(NamedKey::Enter);
+    assert_eq!(
+        app.update_opened_for_test(),
+        Some(crate::update::channel::INSTALL_GUIDE_URL)
+    );
+    app.drive_named_key_for_test(NamedKey::Escape);
+    assert!(!app.overlay_open_for_test());
+
+    // Settings shows the same steps and opens the same card.
+    app.open_settings_section_for_test("Updates");
+    assert!(rows(&mut app).contains("This copy was installed with Scoop."));
+    // The palette entry too.
+    app.close_overlay_for_test();
+    app.handle_palette_action_for_test("update-how-to");
+    assert!(rows(&mut app).contains("  scoop update odytty"));
+}
+
 // ----- palette -----
 
 #[test]
@@ -1285,11 +1523,13 @@ fn the_palette_lists_check_always_and_the_release_actions_only_while_held() {
     let mut app = app();
     let labels = app.palette_entry_labels_for_test();
     assert!(labels.iter().any(|l| l == "Update: Check for updates"));
+    assert!(!labels.iter().any(|l| l == "Update: How to update"));
     assert!(!labels.iter().any(|l| l == "Update: View release"));
     assert!(!labels.iter().any(|l| l == "Update: Skip this version"));
     app.update_transport_for_test().push_release("v99.0.0");
     check_now(&mut app);
     let labels = app.palette_entry_labels_for_test();
+    assert!(labels.iter().any(|l| l == "Update: How to update"));
     assert!(labels.iter().any(|l| l == "Update: View release"));
     assert!(labels.iter().any(|l| l == "Update: Skip this version"));
     app.handle_palette_action_for_test("update-skip-version");
@@ -1391,7 +1631,7 @@ fn higher_priority_notices_never_activate_hidden_banner_targets() {
     let mut app = app();
     app.update_transport_for_test().push_release("v99.0.0");
     check_now(&mut app);
-    let layout = app.update_banner_layout_for_test(80).expect("banner");
+    let layout = app.update_banner_layout_for_test(100).expect("banner");
     let view = layout
         .zones
         .iter()

@@ -13,6 +13,7 @@ impl App {
         if self.refuse_input_if_read_only() {
             return;
         }
+        self.note_typing_before_update_question();
         if self.broadcast_active() {
             self.route_broadcast_paste(source, text);
             return;

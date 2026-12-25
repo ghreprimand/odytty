@@ -321,8 +321,8 @@ impl App {
                 self.flush_pending_overlay_settings();
                 self.persist_first_run_config();
                 self.overlay.close();
-                // A brand-new install is then asked about update checks, once.
-                self.update_after_onboarding();
+                // The question about update checks follows the welcome card.
+                self.ask_about_update_checks();
             }
             OverlayOutcome::UpdateAction(action) => {
                 self.apply_update_action(action);

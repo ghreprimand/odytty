@@ -19,6 +19,8 @@ use crate::native::theme_builder::ThemeBuilderLine;
 use crate::native::theme_picker::ThemePickerLine;
 use crate::native::workspace_picker::WorkspacePickerLine;
 use crate::theme::Srgb;
+use crate::update::card::{self, CardLayout};
+use crate::update::consent::{self, CARD};
 
 use super::contracts::{OverlayMode, OverlayRenderSignature};
 use super::layout::*;
@@ -77,7 +79,8 @@ impl OverlayUi {
             OverlayMode::ConfirmRemoveHost => "Remove host?".to_owned(),
             OverlayMode::ConfirmOverwriteLayout => "Layout exists".to_owned(),
             OverlayMode::ConfirmOpenLayout => "Open layout".to_owned(),
-            OverlayMode::UpdateConsent => crate::update::consent::TITLE.to_owned(),
+            OverlayMode::UpdateConsent => consent::TITLE.to_owned(),
+            OverlayMode::UpdateSteps => super::update_steps::TITLE.to_owned(),
         }
     }
 
@@ -121,6 +124,7 @@ impl OverlayUi {
             | OverlayMode::ConfirmRemoveHost
             | OverlayMode::ConfirmOverwriteLayout
             | OverlayMode::UpdateConsent
+            | OverlayMode::UpdateSteps
             | OverlayMode::ConfirmOpenLayout => (false, false),
             OverlayMode::ConnectionForm => (false, false),
         }
@@ -195,8 +199,11 @@ impl OverlayUi {
             OverlayMode::ConfirmOpenLayout => format!("{:?}", self.confirm_open_layout),
             OverlayMode::UpdateConsent => format!(
                 "{:?}:{}",
-                self.update_consent_focus, self.update_consent_scroll
+                self.update_consent_focus, self.update_card_scroll
             ),
+            OverlayMode::UpdateSteps => {
+                format!("{:?}:{}", self.update_steps, self.update_card_scroll)
+            }
             _ => return 0,
         };
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -292,8 +299,8 @@ pub(super) fn apply_panel(snapshot: &mut Snapshot, overlay: &mut OverlayUi, rect
         overlay.panel.update_body_height(rect.body_height);
         overlay.panel.update_body_width(rect.body_width);
     }
-    if overlay.mode == OverlayMode::UpdateConsent {
-        overlay.set_update_consent_size(rect.body_width, rect.body_height);
+    if overlay.is_update_card() {
+        overlay.set_update_card_size(rect.body_width, rect.body_height);
     }
     let lines = overlay.visible_lines(body_width, rect.body_height);
     // The replay preview's recorded rows paint the owners and spans the
@@ -889,25 +896,23 @@ impl OverlayUi {
                     },
                 ]
             }
-            OverlayMode::UpdateConsent => {
-                let card = crate::update::consent::viewport(
+            OverlayMode::UpdateConsent => update_card_lines(
+                card::viewport(
+                    &CARD,
                     body_width,
                     body_height,
                     self.update_consent_focus,
-                    self.update_consent_scroll,
-                );
-                let last = card.button_row;
-                card.lines
-                    .into_iter()
-                    .enumerate()
-                    .map(|(row, text)| OverlayLine {
-                        text,
-                        focused: row == last,
-                        swatch: None,
-                        bold: row == last,
-                    })
-                    .collect()
-            }
+                    self.update_card_scroll,
+                ),
+                self.update_consent_focus.is_some(),
+            ),
+            OverlayMode::UpdateSteps => match &self.update_steps {
+                Some(card) => update_card_lines(
+                    card.viewport(body_width, body_height, self.update_card_scroll),
+                    true,
+                ),
+                None => Vec::new(),
+            },
             // Static open-layout mode copy. Row 0 names the
             // layout being opened, row 1 blank, row 2 the three-way action line -
             // the action row index (2) matches `ACTION_ROW` in
@@ -942,6 +947,22 @@ impl OverlayUi {
             }
         }
     }
+}
+
+/// An update card's rows. The button row stands out; it is drawn as focused
+/// only when a button is selected.
+fn update_card_lines<T: Copy + PartialEq>(card: CardLayout<T>, selected: bool) -> Vec<OverlayLine> {
+    let button_row = card.button_row;
+    card.lines
+        .into_iter()
+        .enumerate()
+        .map(|(row, text)| OverlayLine {
+            text,
+            focused: selected && row == button_row,
+            swatch: None,
+            bold: row == button_row,
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

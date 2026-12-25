@@ -12,6 +12,8 @@ fn full_state() -> UpdateState {
         notice: Some(NoticeState::Declined),
         skipped: Some(Version::new(0, 18, 0)),
         notified: Some(Version::new(0, 18, 1)),
+        announced: Some(Version::new(0, 18, 2)),
+        announced_at: 1_700_000_050,
         last_attempt: 1_800_000_000,
         in_flight_until: 1_800_000_010,
         last_manual: 1_800_000_005,

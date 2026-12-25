@@ -1214,7 +1214,8 @@ in-memory set. It is never saved, and a new pane does not join on its own.
   itself is the optional update check: one HTTPS GET to api.github.com, with
   redirects and cookies off, a 32 KiB header limit, a 64 KiB body limit,
   strict typed parsing of four fields, a 5 second limit, and a fixed
-  User-Agent. A first-launch notice on new installs asks once; the answer is
+  User-Agent. OdyTTY asks once whether to turn it on, new and existing
+  installs alike, with no answer selected; the answer is
   reversible in Settings, and `ODYTTY_UPDATE_CHECKS_ENABLED` overrides the
   config file. A manual Check for updates makes one request and changes no
   setting.
