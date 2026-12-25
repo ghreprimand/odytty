@@ -1114,7 +1114,7 @@ impl App {
         self.update_maintenance(Instant::now());
         self.pump_update_until_for_test(|app| !app.update_service_for_test().is_checking());
         // Let the banner's own state write (if any) land too.
-        std::thread::sleep(Duration::from_millis(50));
+        self.update_service_for_test().wait_for_test_workers();
         self.handle_update_changed();
     }
 

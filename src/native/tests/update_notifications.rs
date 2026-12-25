@@ -9,7 +9,7 @@
 //! config, no real network. Hands-on behavior on each OS is a device item.
 
 use std::sync::MutexGuard;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
 use crate::native::UserEvent;
@@ -70,6 +70,36 @@ fn settled(app: &mut App) {
 fn check_now(app: &mut App) {
     app.apply_update_action(UpdateAction::CheckNow);
     settled(app);
+    writes_settled(app);
+}
+
+/// Wait until every state write started so far has finished. A notice records
+/// that it was shown, and a write that finds the state lock taken gives up
+/// after a moment, so a test that starts another write lets that one end first.
+fn writes_settled(app: &mut App) {
+    app.update_service_for_test().wait_for_test_workers();
+    app.handle_update_changed();
+}
+
+/// From here on, each state write waits for the ones started before it. A press
+/// on the notice's Skip starts two at once, which a test cannot wait between.
+fn one_write_at_a_time(app: &App) {
+    let service = Arc::downgrade(app.update_service_for_test());
+    let finished = move || {
+        service
+            .upgrade()
+            .map_or(usize::MAX, |service| service.writes_since(0).len())
+    };
+    let next = AtomicUsize::new(finished());
+    app.update_service_for_test()
+        .set_hook(crate::update::service::Stage::BeforeWrite, move || {
+            let turn = next.fetch_add(1, Ordering::SeqCst);
+            let give_up = Instant::now() + Duration::from_secs(10);
+            while finished() < turn {
+                assert!(Instant::now() < give_up, "an earlier write never finished");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
 }
 
 fn rows(app: &mut App) -> String {
@@ -448,6 +478,7 @@ fn a_successful_skip_is_applied_to_other_windows_with_the_same_result() {
     first.update_transport_for_test().push_release("v99.0.0");
     check_now(&mut first);
     second.handle_update_changed();
+    writes_settled(&mut second);
     assert!(second.update_status_for_test().contains("99.0.0"));
     first.apply_update_action(UpdateAction::SkipVersion);
     first
@@ -547,9 +578,8 @@ fn a_denied_automatic_attempt_looks_again_at_the_persisted_schedule_not_never() 
     app.force_update_deadline_due_for_test();
     let calls = app.update_transport_for_test().calls.load(Ordering::SeqCst);
     app.update_maintenance(Instant::now());
-    app.pump_update_until_for_test(|app| !app.update_service_for_test().is_checking());
-    std::thread::sleep(Duration::from_millis(50));
-    app.handle_update_changed();
+    settled(&mut app);
+    writes_settled(&mut app);
     assert_eq!(
         app.update_transport_for_test().calls.load(Ordering::SeqCst),
         calls,
@@ -1197,6 +1227,7 @@ fn banner_pointer_uses_content_geometry_with_rail_and_hidden_tab_bar() {
                 .expect("zone")
                 .1
                 .start;
+            one_write_at_a_time(&app);
             app.pointer_move_for_test(offset_x + (column as f64 + 0.5) * 10.0, offset_y + 12.0);
             app.mouse_left_press_for_test();
             app.pointer_move_for_test(offset_x + 15.0, offset_y + 25.0);
@@ -1318,6 +1349,7 @@ fn a_press_on_a_banner_zone_acts_and_a_press_elsewhere_reaches_the_terminal() {
     app.mouse_left_release_for_test();
     assert_eq!(app.update_banner_for_test(), Some(NEWER));
     // Press on Skip: acts.
+    one_write_at_a_time(&app);
     let skip = layout
         .zones
         .iter()
