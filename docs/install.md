@@ -921,6 +921,7 @@ native-runtime preparation step after the Rust build. Install PowerShell 7.4 or 
 and .NET SDK 10.0.100 for preparation, then run from PowerShell 7.4 or later:
 
 ```powershell
+$env:RUSTFLAGS = '-C target-feature=+crt-static'
 cargo build --release --locked
 ./scripts/conpty-runtime/Prepare.ps1 -Destination ./target/verified-conpty
 ./scripts/conpty-runtime/Stage.ps1 -Runtime ./target/verified-conpty -Destination @('./target/release', './target/debug', './target/debug/deps')

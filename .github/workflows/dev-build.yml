@@ -29,7 +29,7 @@ jobs:
         shell: bash
     env:
       ODYTTY_BUILD_SHA: ${{ github.sha }}
-      RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=."
+      RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=. -C target-feature=+crt-static"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

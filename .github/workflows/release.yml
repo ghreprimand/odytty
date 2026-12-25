@@ -169,7 +169,7 @@ jobs:
       run:
         shell: bash
     env:
-      RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=."
+      RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=. -C target-feature=+crt-static"
       # Embed the exact release commit in the About panel (build.rs provenance
       # precedence). Set at job scope, not inside a run: body.
       ODYTTY_BUILD_SHA: ${{ github.sha }}
