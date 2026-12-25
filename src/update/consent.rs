@@ -3,9 +3,10 @@
 //! asked.
 //!
 //! It is asked once of everyone who has not chosen yet, at an ordinary launch.
-//! No answer is selected when it opens, and the first Tab or arrow selects No
-//! thanks, so keys meant for the shell cannot turn checks on. Escape means No
-//! thanks.
+//! No answer is selected when it opens, the first Tab or arrow selects No
+//! thanks, and typing clears the selection, so keys meant for the shell cannot
+//! turn checks on. Escape means No thanks; a click outside the card does
+//! nothing.
 
 use super::card::{Button, Card};
 
@@ -65,8 +66,9 @@ pub(crate) fn next_selection(current: Option<Decision>) -> Decision {
 /// Settings still available.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Eligibility {
-    /// The launch window of an ordinary launch: not `-e`, not an attach, not a
-    /// later window.
+    /// The launch window of an ordinary launch: not `-e`, not a `--profile` that
+    /// runs a command, not an attach, not a later window. A saved default
+    /// profile that runs a command is still an ordinary launch.
     pub(crate) ordinary_launch: bool,
     /// Something was typed or pasted into this window's terminal.
     pub(crate) typed: bool,

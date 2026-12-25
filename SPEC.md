@@ -652,9 +652,12 @@ its marker is saved in the state directory before it opens. It is not asked when
 the marker cannot be saved or the state cannot be read, when
 `update_checks_enabled` is already written in the config file or set in the
 environment, when OdyTTY was started to run a command or attach to a session, in
-a later window or process, or once something has been typed at the prompt. No
-answer is selected when it opens and the first selection is No thanks, so typing
-cannot turn checks on.
+a later window or process, or once something has been typed at the prompt. A
+saved default launch profile that runs a command does not prevent it; `-e` and a
+`--profile` that runs a command do. No answer is selected when it opens and the
+first selection is No thanks. Typing or pasting clears the selection, and then
+only Esc, which means No thanks, and the mouse work until one second passes
+without a key press. A click outside the card does nothing.
 
 ## Interaction Architecture
 

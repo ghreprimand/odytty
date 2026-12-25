@@ -834,7 +834,8 @@ fn typing_at_the_card_answers_nothing_and_escape_declines_for_good() {
         "nothing selected"
     );
     assert_eq!(notice(&app), Some(NoticeState::Shown));
-    // Selecting repaints.
+    // Selecting repaints, once the typing has stopped.
+    app.set_update_key_time_for_test(Instant::now() + Duration::from_secs(2));
     app.drive_named_key_for_test(NamedKey::Tab);
     assert!(before != app.overlay_signature_for_test());
 
@@ -846,6 +847,81 @@ fn typing_at_the_card_answers_nothing_and_escape_declines_for_good() {
     let calls = &app.update_transport_for_test().calls;
     assert_eq!(calls.load(Ordering::SeqCst), 0);
     assert!(!next_launch(&app).overlay_open_for_test());
+}
+
+#[test]
+fn a_press_outside_the_question_does_not_answer_it() {
+    let _p = primary(true);
+    let mut app = app();
+    let _config_dir = open_card(&mut app);
+    app.set_test_cell_for_test(cell(10, 20));
+    app.set_pointer_cell_for_test(0, 0);
+    app.mouse_left_press_for_test();
+    app.mouse_left_release_for_test();
+    app.mouse_right_press_for_test();
+    assert!(app.overlay_is_update_consent_for_test(), "still asking");
+    assert_eq!(notice(&app), Some(NoticeState::Shown), "nothing recorded");
+}
+
+#[test]
+fn keys_meant_for_the_shell_cannot_select_or_give_an_answer() {
+    let _p = primary(true);
+    let mut app = app();
+    let _config_dir = open_card(&mut app);
+    let start = Instant::now();
+    let at = |millis: u64| start + Duration::from_millis(millis);
+    let unselected = app.overlay_signature_for_test();
+
+    // `cd fo`, two Tabs to complete it, Enter.
+    app.set_update_key_time_for_test(at(0));
+    for text in ["c", "d", " ", "f", "o"] {
+        app.drive_text_key_for_test(text);
+    }
+    for (key, millis) in [
+        (NamedKey::Tab, 300),
+        (NamedKey::Tab, 1200),
+        (NamedKey::ArrowRight, 2100),
+        (NamedKey::Space, 3000),
+        (NamedKey::Enter, 3900),
+    ] {
+        app.set_update_key_time_for_test(at(millis));
+        app.drive_named_key_for_test(key);
+        assert!(app.overlay_is_update_consent_for_test(), "{key:?}");
+        assert!(unselected == app.overlay_signature_for_test(), "{key:?}");
+    }
+
+    // One second without a key press, and the keys work again.
+    app.set_update_key_time_for_test(at(4900));
+    app.drive_named_key_for_test(NamedKey::Tab);
+    app.drive_named_key_for_test(NamedKey::Tab);
+    let yes_selected = app.overlay_signature_for_test();
+    assert!(unselected != yes_selected);
+
+    // Typing, composed text and pasted text clear a selection and repaint. A
+    // composed space is text, not the Space key.
+    for source in 0..3 {
+        app.set_update_key_time_for_test(at(10_000 * (source + 1)));
+        app.drive_named_key_for_test(NamedKey::Tab);
+        assert!(unselected != app.overlay_signature_for_test());
+        match source {
+            0 => app.drive_text_key_for_test("l"),
+            1 => app.handle_ime(winit::event::Ime::Commit(" ".to_owned())),
+            _ => app.route_automation_paste_for_test("ls"),
+        }
+        assert!(app.overlay_is_update_consent_for_test(), "source {source}");
+        assert!(
+            unselected == app.overlay_signature_for_test(),
+            "source {source}"
+        );
+        app.drive_named_key_for_test(NamedKey::Tab);
+        assert!(unselected == app.overlay_signature_for_test());
+    }
+    assert!(!app.update_vote_for_test().0);
+
+    // Esc is never held back.
+    app.drive_named_key_for_test(NamedKey::Escape);
+    assert!(!app.overlay_open_for_test());
+    app.pump_update_until_for_test(|app| notice(app) == Some(NoticeState::Declined));
 }
 
 #[test]

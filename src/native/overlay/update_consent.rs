@@ -3,16 +3,79 @@
 //!
 //! No answer is selected when it opens. Tab, Left and Right select one; Enter
 //! or Space gives the selected answer and does nothing before that; Esc is No
-//! thanks; a click answers directly. There are no letter chords. Only key
-//! presses reach here (the application drops repeats and releases before the
-//! overlay), so a held Enter from the welcome card cannot answer it.
+//! thanks; a click on an answer gives it, and a click anywhere else does
+//! nothing. There are no letter chords. Only key presses reach here (the
+//! application drops repeats and releases before the overlay), so a held Enter
+//! from the welcome card cannot answer it.
+//!
+//! Someone who has not noticed the question may type a command line at it. Any
+//! key it has no use for clears the selection, and from then on every key but
+//! Esc is ignored until [`QUIET`] has passed without a key press.
+
+use std::time::{Duration, Instant};
 
 use super::contracts::{OverlayInput, OverlayMode, OverlayOutcome};
 use super::state::OverlayUi;
 use crate::update::card;
 use crate::update::consent::{self, CARD, Decision};
 
+/// How long the keyboard must rest after typing before the question's keys
+/// work again.
+const QUIET: Duration = Duration::from_secs(1);
+
 impl OverlayUi {
+    /// Text meant for the shell arrived while the question is open.
+    pub(in crate::native) fn note_typing_at_update_question(&mut self, now: Instant) {
+        if self.is_update_consent() {
+            self.update_consent_focus = None;
+            self.update_consent_typed_at = Some(now);
+        }
+    }
+
+    /// Whether the user is typing, so that this key press is not for the
+    /// question. The press keeps it that way for another [`QUIET`].
+    pub(in crate::native) fn typing_at_update_question(&mut self, now: Instant) -> bool {
+        let typing = self
+            .update_consent_typed_at
+            .is_some_and(|at| now.saturating_duration_since(at) < QUIET);
+        self.update_consent_typed_at = typing.then_some(now);
+        typing
+    }
+
+    /// Take a key press before the question sees it; true when it was typing.
+    /// `input` is `None` for a key no overlay uses.
+    pub(in crate::native) fn intercept_update_question_key(
+        &mut self,
+        input: Option<OverlayInput>,
+        now: Instant,
+    ) -> bool {
+        if input == Some(OverlayInput::Close) {
+            return false;
+        }
+        if self.typing_at_update_question(now) {
+            return true;
+        }
+        let used = match input {
+            Some(
+                OverlayInput::Up
+                | OverlayInput::Down
+                | OverlayInput::PageUp
+                | OverlayInput::PageDown
+                | OverlayInput::Left
+                | OverlayInput::Right
+                | OverlayInput::Tab
+                | OverlayInput::Activate,
+            ) => true,
+            // Space answers only when an answer is selected.
+            Some(OverlayInput::Char(' ')) => self.update_consent_focus.is_some(),
+            _ => false,
+        };
+        if !used {
+            self.note_typing_at_update_question(now);
+        }
+        !used
+    }
+
     /// Open the question with no answer selected.
     pub(in crate::native) fn open_update_consent(&mut self) {
         self.close();

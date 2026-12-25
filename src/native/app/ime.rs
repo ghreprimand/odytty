@@ -131,6 +131,13 @@ impl App {
         if self.swallow_chord_ime_commit(text) {
             return;
         }
+        if self.overlay.is_update_consent() {
+            // Composed text is typing, a composed space included.
+            self.overlay
+                .note_typing_at_update_question(self.update_key_time());
+            self.request_selection_redraw();
+            return;
+        }
         if self.overlay.is_open() {
             for ch in text.chars() {
                 self.handle_overlay_key(

@@ -2773,12 +2773,14 @@ update.
   or at the first ordinary launch after an update. No answer is selected when
   the question opens. Click **Yes, check for updates** or **No thanks**, or
   select one with Tab or the left and right arrow keys and press Enter; the
-  first press selects No thanks. Esc means No thanks. In a short window, use the
+  first press selects No thanks. Esc means No thanks. A click outside the card
+  does nothing. Typing clears the selection, and the keys other than Esc then
+  wait until you have not pressed one for a second. In a short window, use the
   up and down arrow keys, Page Down, or the mouse wheel to read the full text and
   reach the choices. A window too narrow for both choices must be widened before
   answering. The question is not asked if the setting is already in the config
-  file or the environment, if OdyTTY was started to run a command (`-e`) or
-  attach to a session, in a second window or process, or if its state directory
+  file or the environment, if OdyTTY was started to run a command (`-e`, or a
+  `--profile` that runs one) or attach to a session, in a second window or process, or if its state directory
   cannot be used. If you type before it opens, it waits for the next launch.
   The same switch is in Settings,
   Updates, **Automatic update checks**,

@@ -1031,6 +1031,10 @@ impl App {
         // held Enter from the welcome card (repeat) or a release must not
         // answer a question the user has not read yet.
         if self.overlay.is_update_consent() && event_type != KeyEventType::Press {
+            if event_type == KeyEventType::Repeat {
+                self.overlay
+                    .typing_at_update_question(self.update_key_time());
+            }
             self.request_selection_redraw();
             return;
         }
@@ -1054,7 +1058,20 @@ impl App {
             return;
         }
 
-        let Some(input) = overlay_input_from_winit(logical, self.modifiers) else {
+        let input = overlay_input_from_winit(logical, self.modifiers);
+        // Keys meant for the shell must not select or give an answer.
+        let now = self.update_key_time();
+        if self.overlay.is_update_consent()
+            && if is_modifier_key(logical) {
+                self.overlay.typing_at_update_question(now)
+            } else {
+                self.overlay.intercept_update_question_key(input, now)
+            }
+        {
+            self.request_selection_redraw();
+            return;
+        }
+        let Some(input) = input else {
             self.request_selection_redraw();
             return;
         };

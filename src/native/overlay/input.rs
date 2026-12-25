@@ -122,6 +122,11 @@ impl OverlayUi {
                 x_in_body,
             } => {
                 if !rect.contains(cell) {
+                    // The update-check question is asked once, so a click that
+                    // only focuses the window must not answer it.
+                    if self.mode == OverlayMode::UpdateConsent {
+                        return OverlayOutcome::Consumed;
+                    }
                     // Click-away = Esc; routes through the per-mode close path so
                     // the theme picker/builder restore their original theme.
                     return self.handle_input(OverlayInput::Close);

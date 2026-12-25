@@ -134,8 +134,11 @@ pub(in crate::native) struct OverlayUi {
     /// signature through `dialog_payload`.
     pub(super) confirm_open_layout: Option<String>,
     /// The selected answer to the update-check question. None every time it
-    /// opens, so keys meant for the shell cannot turn checks on.
+    /// opens, and typing clears it, so keys meant for the shell cannot turn checks on.
     pub(super) update_consent_focus: Option<crate::update::consent::Decision>,
+    /// The last key press while the user is typing at the question as if it were
+    /// the shell. Its keys wait until a second has passed without one.
+    pub(super) update_consent_typed_at: Option<std::time::Instant>,
     /// The How to update card. `None` when it is not open.
     pub(super) update_steps: Option<super::update_steps::UpdateStepsCard>,
     /// Scroll offset and body size of whichever update card is open.
@@ -187,6 +190,7 @@ impl OverlayUi {
             confirm_overwrite_layout: None,
             confirm_open_layout: None,
             update_consent_focus: None,
+            update_consent_typed_at: None,
             update_steps: None,
             update_card_scroll: 0,
             update_card_size: (0, 0),
@@ -363,6 +367,7 @@ impl OverlayUi {
         self.confirm_overwrite_layout = None;
         self.confirm_open_layout = None;
         self.update_consent_focus = None;
+        self.update_consent_typed_at = None;
         self.update_steps = None;
     }
 

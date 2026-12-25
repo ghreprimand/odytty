@@ -37,6 +37,19 @@ pub(crate) fn resolve_startup_launch(
     (effective.settings, Some(plan), effective.warnings)
 }
 
+/// Whether this launch was asked on the command line to run a command: `-e`, or
+/// a `--profile` that runs one. A saved default profile that runs a command
+/// does not count: every launch of that user looks like that.
+pub(crate) fn asked_to_run_command(
+    options: &NativeOptions,
+    plan: Option<&LocalLaunchPlan>,
+) -> bool {
+    options.command.is_some()
+        || (options.profile_name.is_some()
+            && plan
+                .is_some_and(|plan| matches!(plan.spawn, crate::profiles::LocalSpawnKind::Exec(_))))
+}
+
 pub(crate) fn load_profile_catalog() -> ProfileCatalog {
     profiles_dir_path()
         .map(|dir| load_catalog_from_dir(&dir))
@@ -374,11 +387,50 @@ mod tests {
         connection_profile_rows_for_manager, profile_display_names, resolve_local_tab_launch,
     };
     use crate::profiles::{
-        LaunchProfile, ProfileCatalog, ProfilePlatform, RestoredLaunchOverrides,
+        LaunchProfile, ProfileCatalog, ProfileCommand, ProfilePlatform, RestoredLaunchOverrides,
     };
     use crate::settings::Settings;
     use std::collections::BTreeSet;
     use std::path::PathBuf;
+
+    #[test]
+    fn a_default_profile_that_runs_a_command_is_still_an_ordinary_launch() {
+        use super::{asked_to_run_command, resolve_startup_with_catalog};
+        use crate::native::options::{NativeCommand, NativeOptions};
+        let mut catalog = catalog();
+        let mut runs = LaunchProfile::new("runs").expect("profile");
+        runs.launch.command = Some(ProfileCommand {
+            program: "htop".to_owned(),
+            args: Vec::new(),
+            preserved: Default::default(),
+        });
+        catalog.profiles.insert("runs".to_owned(), runs);
+        let asked = |options: &NativeOptions, name: &str| {
+            let effective = resolve_startup_with_catalog(options, name, &catalog);
+            let plan = crate::profiles::LocalLaunchPlan::from_effective(&effective);
+            asked_to_run_command(options, Some(&plan))
+        };
+        let plain = NativeOptions::default();
+        assert!(!asked(&plain, "runs"), "the saved default profile");
+
+        let named = |name: &str| NativeOptions {
+            profile_name: Some(name.to_owned()),
+            ..NativeOptions::default()
+        };
+        assert!(
+            asked(&named("runs"), "runs"),
+            "--profile that runs a command"
+        );
+        assert!(!asked(&named("alpha"), "alpha"), "--profile that does not");
+        let command = NativeOptions {
+            command: Some(NativeCommand {
+                program: "true".into(),
+                args: Vec::new(),
+            }),
+            ..NativeOptions::default()
+        };
+        assert!(asked_to_run_command(&command, None), "-e");
+    }
 
     fn catalog() -> ProfileCatalog {
         let mut catalog = ProfileCatalog::default();

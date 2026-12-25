@@ -148,6 +148,9 @@ pub(in crate::native) struct UpdateUi {
     kit: crate::update::service::WindowTestKit,
     #[cfg(test)]
     opened_test: Option<String>,
+    /// The time the next key press is taken to have.
+    #[cfg(test)]
+    key_time_test: Option<Instant>,
 }
 
 fn unix_now() -> Option<u64> {
@@ -202,6 +205,8 @@ impl UpdateUi {
             kit,
             #[cfg(test)]
             opened_test: None,
+            #[cfg(test)]
+            key_time_test: None,
         }
     }
 
@@ -841,9 +846,21 @@ impl App {
         }
     }
 
+    /// The time of the key press being handled.
+    pub(super) fn update_key_time(&self) -> Instant {
+        #[cfg(test)]
+        if let Some(now) = self.update.key_time_test {
+            return now;
+        }
+        Instant::now()
+    }
+
     /// The user started working in this window's terminal. A question that is
-    /// not on screen yet waits for the next launch.
+    /// not on screen yet waits for the next launch; one that is on screen loses
+    /// its selection (a paste can reach the terminal behind it).
     pub(super) fn note_typing_before_update_question(&mut self) {
+        self.overlay
+            .note_typing_at_update_question(self.update_key_time());
         if self.update.typed {
             return;
         }
@@ -1050,6 +1067,10 @@ impl App {
     pub(in crate::native) fn make_ordinary_launch_for_test(&mut self) {
         self.update.ordinary_launch = true;
         runtime::set_primary(true);
+    }
+
+    pub(in crate::native) fn set_update_key_time_for_test(&mut self, now: Instant) {
+        self.update.key_time_test = Some(now);
     }
 
     pub(in crate::native) fn set_update_channel_for_test(&mut self, channel: Channel) {
